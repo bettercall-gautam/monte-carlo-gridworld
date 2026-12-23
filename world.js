@@ -33,7 +33,7 @@ function step(state, action) {
   return { next: [x, y], reward };
 }
 
-module.exports = { WIDTH, HEIGHT, START, GOAL, WALLS, isWall, isGoal, step };
+export { WIDTH, HEIGHT, START, GOAL, WALLS, isWall, isGoal, step };
 
 // console.log(step([0, 2], 3));
 // console.log(step([1, 2], 3));
