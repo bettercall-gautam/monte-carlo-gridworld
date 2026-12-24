@@ -567,29 +567,6 @@ input[type="range"]:disabled::-moz-range-thumb { background: var(--disabled); }
   color: var(--muted);
 }
 
-.speeds {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.speed {
-  appearance: none;
-  height: 40px;
-  padding: 0;
-  border: 1px solid var(--ink);
-  background: transparent;
-  color: var(--ink);
-  font-family: var(--mono);
-  font-size: 15px;
-  line-height: 1;
-  cursor: pointer;
-  border-radius: 0;
-}
-.speed:hover:not(.is-on) { background: var(--panel2); }
-.speed.is-on { background: var(--ink); color: var(--panel); }
-.speed:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
 
 .status {
   margin: 22px 0 0;

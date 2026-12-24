@@ -581,29 +581,6 @@ input[type="range"]:disabled::-moz-range-thumb { background: var(--disabled); }
   color: var(--muted);
 }
 
-.speeds {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.speed {
-  appearance: none;
-  height: 40px;
-  padding: 0;
-  border: 1px solid var(--ink);
-  background: transparent;
-  color: var(--ink);
-  font-family: var(--mono);
-  font-size: 15px;
-  line-height: 1;
-  cursor: pointer;
-  border-radius: 0;
-}
-.speed:hover:not(.is-on) { background: var(--panel2); }
-.speed.is-on { background: var(--ink); color: var(--panel); }
-.speed:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
 
 .status {
   margin: 22px 0 0;
@@ -1454,14 +1431,8 @@ input[type="range"]:disabled::-moz-range-thumb { background: var(--disabled); }
         </div>
 
         <div class="control">
-          <div class="control-head"><span>Watch speed</span><b id="delayVal">320 ms / step</b></div>
-          <div class="speeds" role="group" aria-label="Watch speed">
-            <button type="button" class="speed is-on" data-speed="1" aria-pressed="true">1x</button>
-            <button type="button" class="speed" data-speed="2" aria-pressed="false">2x</button>
-            <button type="button" class="speed" data-speed="5" aria-pressed="false">5x</button>
-            <button type="button" class="speed" data-speed="10" aria-pressed="false">10x</button>
-            <button type="button" class="speed" data-speed="50" aria-pressed="false">50x</button>
-          </div>
+          <div class="control-head"><label for="speed">Watch speed</label><b id="delayVal">320 ms / step</b></div>
+          <input id="speed" type="range" min="0" max="100" step="1" value="0" aria-label="Watch speed" />
         </div>
 
         <p class="status" id="statusLine">
@@ -2868,9 +2839,14 @@ const sliders = {
   gamma: el("gamma"),
   episodes: el("episodes"),
   decay: el("decay"),
+  speed: el("speed"),
 };
 
-const SPEEDS = [1, 2, 5, 10, 50];
+const SPEED_MAX = 1000;   /* top of the log slider, in multiples of the base step */
+const SLIDER_MAX = 100;
+const FRAME_MS = 1000 / 60;
+const FAST_DELAY = 16;    /* per-step delays below this batch several steps per frame */
+const PANEL_MS = 90;      /* chart repaint interval while batching */
 const BASE_MS = 320;
 const DEFAULTS = { gamma: 0.8, episodes: 500, decay: 0.1, speed: 1 };
 const THEME_KEY = "gw-theme";
@@ -2880,6 +2856,7 @@ const CELEBRATE_MS = 420;
 const CELEBRATE_MIN_DELAY = 100;
 
 let mode = "ready";        // ready | watching | training | stopped | done
+let lastPanel = 0;
 let speed = DEFAULTS.speed;
 let running = false;
 let raf = 0;
@@ -2910,7 +2887,26 @@ function opts() {
 }
 
 function delayMs() {
-  return Math.max(6, Math.round(BASE_MS / speed));
+  return BASE_MS / speed;
+}
+
+/* the slider is logarithmic: equal travel is an equal multiple, so 1x to 10x
+   covers the same distance as 100x to 1000x */
+function speedFromSlider(v) {
+  const t = Math.max(0, Math.min(SLIDER_MAX, v)) / SLIDER_MAX;
+  return Math.max(1, Math.round(Math.pow(10, t * Math.log10(SPEED_MAX))));
+}
+
+function sliderFromSpeed(s) {
+  const t = Math.log10(Math.max(1, s)) / Math.log10(SPEED_MAX);
+  return Math.round(t * SLIDER_MAX);
+}
+
+function formatDelay() {
+  const d = delayMs();
+  if (d >= 10) return Math.round(d) + " ms / step";
+  if (d >= 1) return d.toFixed(1) + " ms / step";
+  return d.toFixed(2) + " ms / step";
 }
 
 const ease = (p) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
@@ -2922,14 +2918,10 @@ function syncLabels() {
   el("gammaVal").textContent = o.gamma.toFixed(2);
   el("episodesVal").textContent = o.episodes;
   el("decayVal").textContent = o.epsilonDecay.toFixed(2);
-  el("delayVal").textContent = delayMs() + " ms / step";
+  el("delayVal").textContent = formatDelay();
+  el("speed").setAttribute("aria-valuetext", speed + "x, " + formatDelay());
   el("statusLine").querySelector(".st-eps").textContent =
     "epsilon " + currentEpsilon().toFixed(2);
-  for (const b of document.querySelectorAll(".speed")) {
-    const on = Number(b.dataset.speed) === speed;
-    b.classList.toggle("is-on", on);
-    b.setAttribute("aria-pressed", String(on));
-  }
 }
 
 function currentEpsilon() {
@@ -3196,11 +3188,72 @@ function trailPoints(path) {
   return pts;
 }
 
+/* above roughly 60 steps a second one step per animation frame is the ceiling,
+   so past that the run takes several steps per frame and repaints once */
+function fastFrame(now, o) {
+  const perFrame = Math.max(1, Math.min(4000, Math.round(FRAME_MS / o.delay)));
+  const start = performance.now();
+  let last = null;
+  let trail = null;
+  let ended = false;
+  let done = false;
+
+  for (let i = 0; i < perFrame; i++) {
+    const before = getState().episode;
+    const s = stepOnce();
+    if (!s) { done = true; break; }
+    last = s;
+    if (s.episode !== before) {
+      ended = true;
+      trail = trajectories[0];
+    }
+    if (s.finished) { done = true; break; }
+    if (performance.now() - start > 12) break;
+  }
+
+  if (!last) { if (done) finish(); return; }
+
+  pos = [last.x, last.y];
+  if (trail) {
+    view.trail = route(trail.path).map((q) => q.slice());
+    view.agent = pos.slice();
+    view.pose = trail.success ? "win" : "fail";
+  } else {
+    view.trail = trailPoints(last.path);
+    view.agent = pos.slice();
+    view.pose = POSE[last.lastAction] || "R";
+  }
+
+  if (mode === "watching") {
+    el("stEpisodes").textContent =
+      "Current episode " + Math.min(last.episode + 1, o.episodes) + " / " + o.episodes;
+    el("statusLine").querySelector(".st-eps").textContent =
+      "epsilon " + epsilonAt(last.episode, o.epsilonDecay).toFixed(2);
+  }
+
+  if (ended || now - lastPanel > PANEL_MS) {
+    lastPanel = now;
+    renderEpisodes();
+    drawQTable(qBox);
+    paintPolicy();
+    drawRewardChart(rewardC, rewardsPerEpisode, o.episodes);
+    drawEpsilonCurve(epsC, o.episodes, o.epsilonDecay, liveUpTo());
+  }
+
+  paint();
+  if (done) finish();
+}
+
 function loop(now) {
   raf = requestAnimationFrame(loop);
   if (!running) return;
 
   const o = opts();
+
+  if (o.delay < FAST_DELAY) {
+    fastFrame(now, o);
+    return;
+  }
 
   if (phase === "celebrate") {
     const p = Math.min(1, (now - celebrateT0) / CELEBRATE_MS);
@@ -3538,12 +3591,10 @@ function hideConfirm() {
 
 function setSpeed(next, redraw) {
   speed = next;
-  for (const b of document.querySelectorAll(".speed")) {
-    const on = Number(b.dataset.speed) === speed;
-    b.classList.toggle("is-on", on);
-    b.setAttribute("aria-pressed", String(on));
-  }
-  el("delayVal").textContent = delayMs() + " ms / step";
+  sliders.speed.value = String(sliderFromSpeed(next));
+  paintRange(sliders.speed);
+  el("delayVal").textContent = formatDelay();
+  sliders.speed.setAttribute("aria-valuetext", speed + "x, " + formatDelay());
   if (redraw && mode === "ready") setMode("ready");
 }
 
@@ -3660,9 +3711,12 @@ el("restart").addEventListener("click", showConfirm);
 el("cancelRestart").addEventListener("click", hideConfirm);
 el("confirmRestart").addEventListener("click", goReady);
 
-for (const b of document.querySelectorAll(".speed")) {
-  b.addEventListener("click", () => setSpeed(Number(b.dataset.speed), true));
-}
+sliders.speed.addEventListener("input", () => {
+  speed = speedFromSlider(parseInt(sliders.speed.value, 10));
+  el("delayVal").textContent = formatDelay();
+  sliders.speed.setAttribute("aria-valuetext", speed + "x, " + formatDelay());
+  paintRange(sliders.speed);
+});
 
 el("themeLight").addEventListener("click", () => applyTheme("light", true));
 el("themeDark").addEventListener("click", () => applyTheme("dark", true));
