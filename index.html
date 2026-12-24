@@ -339,28 +339,38 @@ body {
   border: 1px solid var(--rule);
 }
 
+/* One column at every width: the board card is the hero, the controls sit
+   under it, then the charts and the results. */
 .top {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(340px, 34%);
-  gap: clamp(20px, 3vw, 44px);
-  align-items: stretch;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
 }
 
-/* Two columns only while the content really has the room for them.
-   Measured: the controls column needs ~588px of height at its natural size and
-   the board only reaches that height at a content width of about 1180px, so
-   below that the board sits above the controls and neither card has a hole. */
-/* In the two-column layout the controls are a rail: they keep their natural
-   height and stay in view while the taller board/Q panel scrolls. */
-@media (min-width: 1300px) {
-  .top > .controls { align-self: start; position: sticky; top: 20px; }
+/* Wide board card: the path and the policy sit side by side, so the route and
+   the arrows are read together. The switch is driven by the card's own width
+   (see the ResizeObserver in main.js), never by the viewport. */
+.board-panel.is-wide {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 26px;
+  align-items: start;
 }
+.board-panel.is-wide .tabs,
+.board-panel.is-wide #viewQ,
+.board-panel.is-wide .legend { grid-column: 1 / -1; }
+.board-panel.is-wide #viewPath { grid-column: 1; display: block; }
+.board-panel.is-wide #viewPolicy { grid-column: 2; }
 
-@container page (max-width: 1180px) {
-  .top {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 20px;
-  }
+.view-cap { display: none; }
+.board-panel.is-wide .view-cap {
+  display: block;
+  margin: 0 0 7px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
 }
 
 .charts {
@@ -1448,8 +1458,9 @@ input[type="range"]:disabled::-moz-range-thumb { background: var(--disabled); }
           <button type="button" class="tab" id="tabPolicy" role="tab" aria-selected="false" aria-controls="viewPolicy">Policy</button>
           <button type="button" class="tab" id="tabQ" role="tab" aria-selected="false" aria-controls="viewQ">Q values</button>
         </div>
-        <div class="view is-on" id="viewPath"><canvas id="board"></canvas></div>
+        <div class="view is-on" id="viewPath"><p class="view-cap">Path</p><canvas id="board"></canvas></div>
         <div class="view" id="viewPolicy" hidden>
+          <p class="view-cap">Policy</p>
           <canvas id="policy"></canvas>
           <p class="q-hint" id="policyNote">no policy yet · arrows appear once training starts</p>
           <p class="q-hint-wide" id="policyNoteWide">no policy yet · arrows appear once training starts</p>
@@ -3648,15 +3659,61 @@ const TABS = [
   ["tabQ", "viewQ"],
 ];
 
-function showTab(id) {
-  for (const [tabId, viewId] of TABS) {
-    const on = tabId === id;
+const boardPanel = document.querySelector(".board-panel");
+let wideBoard = false;
+const WIDE_BOARD_MIN = 760;
+
+if (window.ResizeObserver) {
+  new ResizeObserver((entries) => {
+    for (const e of entries) setWideBoard(e.contentRect.width >= WIDE_BOARD_MIN);
+  }).observe(boardPanel);
+}
+
+let activeTab = "tabPath";
+
+/* On a wide board card the path and the policy are both shown, side by side, so
+   the policy tab has nothing left to switch to and goes away. On a narrow card
+   the tabs behave exactly as before. */
+function syncViews() {
+  const wide = boardPanel.classList.contains("is-wide");
+  for (const [tabId] of TABS) {
+    const on = tabId === activeTab;
     el(tabId).classList.toggle("is-on", on);
     el(tabId).setAttribute("aria-selected", String(on));
-    el(viewId).hidden = !on;
   }
+  el("viewPath").hidden = activeTab !== "tabPath";
+  el("viewPolicy").hidden = wide ? activeTab !== "tabPath" : activeTab !== "tabPolicy";
+  el("viewQ").hidden = activeTab !== "tabQ";
   const legend = document.querySelector(".legend");
-  if (legend) legend.hidden = id === "tabQ";
+  if (legend) legend.hidden = activeTab === "tabQ";
+}
+
+function showTab(id) {
+  activeTab = id;
+  if (boardPanel.classList.contains("is-wide") && id === "tabPolicy") activeTab = "tabPath";
+  syncViews();
+  fullRedraw();
+}
+
+/* the side-by-side layout follows the board card's own width: two 5:3 canvases
+   need about 760px of card before they are worth splitting for */
+function setWideBoard(next) {
+  if (next === wideBoard) return;
+  wideBoard = next;
+  boardPanel.classList.toggle("is-wide", next);
+  el("tabPolicy").hidden = next;
+  const policy = el("viewPolicy");
+  if (next) {
+    policy.setAttribute("role", "group");
+    policy.setAttribute("aria-label", "Policy");
+    policy.removeAttribute("aria-labelledby");
+  } else {
+    policy.setAttribute("role", "tabpanel");
+    policy.setAttribute("aria-labelledby", "tabPolicy");
+    policy.removeAttribute("aria-label");
+  }
+  if (next && activeTab === "tabPolicy") activeTab = "tabPath";
+  syncViews();
   fullRedraw();
 }
 
