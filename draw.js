@@ -337,12 +337,20 @@ export function drawBoard(canvas, view) {
 
   if (view.ring) {
     const p = view.ring.p;
-    ctx.strokeStyle = C.violet;
-    ctx.globalAlpha = Math.max(0, 0.5 * (1 - p));
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(midX(GOAL[0]), midY(GOAL[1]), 10 + p * 46, 0, Math.PI * 2);
-    ctx.stroke();
+    /* a wash over the goal cell and two rings, the second a beat behind */
+    ctx.fillStyle = C.violet;
+    ctx.globalAlpha = Math.max(0, 0.22 * (1 - p));
+    ctx.fillRect(midX(GOAL[0]) - cw / 2, midY(GOAL[1]) - ch / 2, cw, ch);
+    for (const [lag, width] of [[0, 3], [0.28, 1.8]]) {
+      const q = Math.max(0, p - lag) / (1 - lag);
+      if (q <= 0) continue;
+      ctx.strokeStyle = C.violet;
+      ctx.globalAlpha = Math.max(0, 0.8 * (1 - q));
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.arc(midX(GOAL[0]), midY(GOAL[1]), 9 + q * 54, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.globalAlpha = 1;
   }
 
@@ -442,6 +450,28 @@ function selectCell(td, x, y, container) {
   detail.hidden = false;
 }
 
+let flashList = [];
+let flashNow = 0;
+
+export function setQFlash(list, now) {
+  flashList = list;
+  flashNow = now;
+}
+
+const FLASH_MS = 520;
+
+function flashFor(cx, cy, action) {
+  if (!flashList.length) return null;
+  for (let i = flashList.length - 1; i >= 0; i--) {
+    const f = flashList[i];
+    if (f.x === cx && f.y === cy && f.action === action) {
+      const age = flashNow - f.t0;
+      if (age < FLASH_MS) return { delta: f.delta, k: 1 - age / FLASH_MS };
+    }
+  }
+  return null;
+}
+
 export function drawQTable(container) {
   const table = document.createElement("table");
   table.className = "qtable";
@@ -485,6 +515,11 @@ export function drawQTable(container) {
           const v = document.createElement("span");
           v.className = names[a] + (a === best ? " q-best" : "");
           v.textContent = row[a].toFixed(1);
+          const f = flashFor(x, y, a);
+          if (f) {
+            v.classList.add(f.delta > 0 ? "q-flash-up" : "q-flash-down");
+            v.style.opacity = String(0.25 + 0.75 * f.k);
+          }
           cell.appendChild(v);
         }
         const arr = document.createElement("span");
@@ -513,10 +548,10 @@ export function drawQTable(container) {
   const hintWide = document.createElement("p");
   hintWide.className = "q-hint-wide";
   hintWide.textContent =
-    "up at the top, down at the bottom, left and right at the sides \u00b7 the best of the four is filled";
+    "each cell shows all four action values \u00b7 up at the top, down at the bottom, left and right at the sides \u00b7 the best one is filled";
   const hint = document.createElement("p");
   hint.className = "q-hint";
-  hint.textContent = "each cell shows the best value and its arrow \u00b7 tap a cell to see all four";
+  hint.textContent = "up top left, down top right, left bottom left, right bottom right \u00b7 the best one is filled";
 
   container.replaceChildren(table, detail, hint, hintWide);
 }

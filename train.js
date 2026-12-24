@@ -7,6 +7,8 @@ export const ALPHA = 0.1;
 export const rewardsPerEpisode = [];
 export const stepsPerEpisode = [];
 export const trajectories = [];
+/* every Q entry the last updates touched, so the Q tab can flash them */
+export const qChanges = [];
 
 let state = null;
 
@@ -39,7 +41,10 @@ function finishEpisode() {
   for (let i = state.history.length - 1; i >= 0; i--) {
     const item = state.history[i];
     G = item.reward + state.opts.gamma * G;
-    item.row[item.action] = item.row[item.action] + ALPHA * (G - item.row[item.action]);
+    const before = item.row[item.action];
+    item.row[item.action] = before + ALPHA * (G - before);
+    qChanges.push({ x: item.x, y: item.y, action: item.action, delta: item.row[item.action] - before });
+    if (qChanges.length > 400) qChanges.splice(0, qChanges.length - 400);
   }
 
   rewardsPerEpisode.push(state.totalReward);
@@ -72,7 +77,7 @@ export function stepOnce() {
   const action = chooseAction(row, epsilon);
   const result = step([state.x, state.y], action);
 
-  state.history.push({ row, action, reward: result.reward });
+  state.history.push({ row, action, reward: result.reward, x: state.x, y: state.y });
   state.totalReward += result.reward;
   state.steps++;
 

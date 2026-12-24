@@ -6,10 +6,6 @@ https://bettercall-gautam.github.io/monte-carlo-gridworld/
 
 ![The page running](screenshots/demo.gif)
 
-[![Watch the product tour](screenshots/tour-poster.png)](screenshots/product-tour.mp4)
-
-![Train page, Path tab, 1440 wide](screenshots/train-path-1440.png)
-
 ## Features
 
 - Watch it learn episode by episode, with the trail drawn on the board as it goes.
@@ -37,7 +33,7 @@ https://bettercall-gautam.github.io/monte-carlo-gridworld/
 | `style.css` | All styling, both themes, the responsive rules. |
 | `fonts/` | The two typefaces, four files. |
 | `package.json` | `"type": "module"` for the source files. |
-| `screenshots/` | The demo above and the still below. |
+| `screenshots/` | The demo above. |
 
 ## Credit
 

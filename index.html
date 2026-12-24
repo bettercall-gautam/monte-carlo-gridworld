@@ -59,6 +59,8 @@ html[data-theme="light"] {
   --ink: #0b0b0c;
   --muted: #625d5a;
   --violet: #6a54d9;
+  --flash-down: #b02a1f;
+  --flash-good: #1f7a3d;
   --chip: #8e7ee2;
   --chip-ink: #0b0b0c;
   --area: #f3f3f3;
@@ -84,6 +86,8 @@ html[data-theme="dark"] {
   --ink: #fcf9f5;
   --muted: #a8a29e;
   --violet: #907cf2;
+  --flash-down: #ff7b6b;
+  --flash-good: #5fd08a;
   --chip: #907cf2;
   --chip-ink: #0b0b0c;
   --area: #181819;
@@ -747,6 +751,8 @@ input[type="range"]:disabled::-moz-range-thumb { background: var(--disabled); }
 .eps-row.is-open { background: var(--panel2); }
 .eps-row > span { padding: 15px 0; }
 .eps-row .res { text-align: right; color: var(--muted); text-transform: uppercase; }
+.eps-row .res-goal { color: var(--flash-good); }
+.eps-row .res-cut { color: var(--flash-down); }
 .eps-row .steps { text-align: right; }
 .eps-row .rew { text-align: right; }
 .eps-row .chev { text-align: right; color: var(--muted); font-size: 11px; }
@@ -829,6 +835,9 @@ input[type="range"]:disabled::-moz-range-thumb { background: var(--disabled); }
 .qcell .q-left { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); }
 .qcell .q-right { position: absolute; right: 9px; top: 50%; transform: translateY(-50%); }
 .qcell .q-best { background: var(--chip); color: var(--chip-ink); padding: 3px 4px; }
+.qcell .q-flash-up { color: var(--violet); }
+.qcell .q-flash-down { color: var(--flash-down); }
+.qcell .q-best.q-flash-up, .qcell .q-best.q-flash-down { background: var(--chip); }
 .qcell .q-arrow { display: none; }
 
 .qtable td.is-goal { border: 0; }
@@ -927,24 +936,31 @@ input[type="range"]:disabled::-moz-range-thumb { background: var(--disabled); }
 
 @media (max-width: 760px) {
   .qcell {
-    display: flex;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
     align-items: center;
-    justify-content: center;
-    gap: 5px;
-    padding: 0;
+    justify-items: center;
+    gap: 1px 3px;
+    padding: 5px 4px;
+    font-size: 10px;
   }
-  .qcell .q-up,
-  .qcell .q-down,
-  .qcell .q-left,
-  .qcell .q-right { display: none; }
+  .qcell .q-up { position: static; grid-area: 1 / 1; }
+  .qcell .q-down { position: static; grid-area: 1 / 2; }
+  .qcell .q-left { position: static; grid-area: 2 / 1; transform: none; }
+  .qcell .q-right { position: static; grid-area: 2 / 2; }
   .qcell .q-best {
     display: inline-block;
-    position: static;
-    transform: none;
-    padding: 2px 4px;
-    font-size: 11.5px;
+    padding: 1px 2px;
   }
-  .qcell .q-arrow { display: inline; font-size: 12px; order: -1; }
+  .qcell .q-arrow { display: none; }
+  .qtable td.is-goal .qcell,
+  .qtable td.is-wall .qcell {
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr;
+    place-items: center;
+    padding: 0;
+  }
   .qtable td.is-sel { outline: 2px solid var(--ink); outline-offset: -1px; }
   .qdetail {
     display: block;
@@ -1431,8 +1447,8 @@ input[type="range"]:disabled::-moz-range-thumb { background: var(--disabled); }
         </div>
 
         <div class="control">
-          <div class="control-head"><label for="speed">Watch speed</label><b id="delayVal">320 ms / step</b></div>
-          <input id="speed" type="range" min="0" max="100" step="1" value="0" aria-label="Watch speed" />
+          <div class="control-head"><label for="speed">Watch speed</label><b id="delayVal">107 ms / step</b></div>
+          <input id="speed" type="range" min="0" max="100" step="1" value="16" aria-label="Watch speed" />
         </div>
 
         <p class="status" id="statusLine">
@@ -1754,6 +1770,8 @@ const ALPHA = 0.1;
 const rewardsPerEpisode = [];
 const stepsPerEpisode = [];
 const trajectories = [];
+/* every Q entry the last updates touched, so the Q tab can flash them */
+const qChanges = [];
 
 let state = null;
 
@@ -1786,7 +1804,10 @@ function finishEpisode() {
   for (let i = state.history.length - 1; i >= 0; i--) {
     const item = state.history[i];
     G = item.reward + state.opts.gamma * G;
-    item.row[item.action] = item.row[item.action] + ALPHA * (G - item.row[item.action]);
+    const before = item.row[item.action];
+    item.row[item.action] = before + ALPHA * (G - before);
+    qChanges.push({ x: item.x, y: item.y, action: item.action, delta: item.row[item.action] - before });
+    if (qChanges.length > 400) qChanges.splice(0, qChanges.length - 400);
   }
 
   rewardsPerEpisode.push(state.totalReward);
@@ -1819,7 +1840,7 @@ function stepOnce() {
   const action = chooseAction(row, epsilon);
   const result = step([state.x, state.y], action);
 
-  state.history.push({ row, action, reward: result.reward });
+  state.history.push({ row, action, reward: result.reward, x: state.x, y: state.y });
   state.totalReward += result.reward;
   state.steps++;
 
@@ -1862,7 +1883,7 @@ function greedyPath(opts) {
   return { path, steps, totalReward };
 }
 
-  return { MAX_STEPS, ALPHA, rewardsPerEpisode, stepsPerEpisode, trajectories, createTrainer, getState, stepOnce, trainAll, greedyPath };
+  return { MAX_STEPS, ALPHA, rewardsPerEpisode, stepsPerEpisode, trajectories, qChanges, createTrainer, getState, stepOnce, trainAll, greedyPath };
 })();
 /* ---- draw.js ---- */
 __mods["draw"] = (function () {
@@ -2204,12 +2225,20 @@ function drawBoard(canvas, view) {
 
   if (view.ring) {
     const p = view.ring.p;
-    ctx.strokeStyle = C.violet;
-    ctx.globalAlpha = Math.max(0, 0.5 * (1 - p));
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(midX(GOAL[0]), midY(GOAL[1]), 10 + p * 46, 0, Math.PI * 2);
-    ctx.stroke();
+    /* a wash over the goal cell and two rings, the second a beat behind */
+    ctx.fillStyle = C.violet;
+    ctx.globalAlpha = Math.max(0, 0.22 * (1 - p));
+    ctx.fillRect(midX(GOAL[0]) - cw / 2, midY(GOAL[1]) - ch / 2, cw, ch);
+    for (const [lag, width] of [[0, 3], [0.28, 1.8]]) {
+      const q = Math.max(0, p - lag) / (1 - lag);
+      if (q <= 0) continue;
+      ctx.strokeStyle = C.violet;
+      ctx.globalAlpha = Math.max(0, 0.8 * (1 - q));
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.arc(midX(GOAL[0]), midY(GOAL[1]), 9 + q * 54, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.globalAlpha = 1;
   }
 
@@ -2309,6 +2338,28 @@ function selectCell(td, x, y, container) {
   detail.hidden = false;
 }
 
+let flashList = [];
+let flashNow = 0;
+
+function setQFlash(list, now) {
+  flashList = list;
+  flashNow = now;
+}
+
+const FLASH_MS = 520;
+
+function flashFor(cx, cy, action) {
+  if (!flashList.length) return null;
+  for (let i = flashList.length - 1; i >= 0; i--) {
+    const f = flashList[i];
+    if (f.x === cx && f.y === cy && f.action === action) {
+      const age = flashNow - f.t0;
+      if (age < FLASH_MS) return { delta: f.delta, k: 1 - age / FLASH_MS };
+    }
+  }
+  return null;
+}
+
 function drawQTable(container) {
   const table = document.createElement("table");
   table.className = "qtable";
@@ -2352,6 +2403,11 @@ function drawQTable(container) {
           const v = document.createElement("span");
           v.className = names[a] + (a === best ? " q-best" : "");
           v.textContent = row[a].toFixed(1);
+          const f = flashFor(x, y, a);
+          if (f) {
+            v.classList.add(f.delta > 0 ? "q-flash-up" : "q-flash-down");
+            v.style.opacity = String(0.25 + 0.75 * f.k);
+          }
           cell.appendChild(v);
         }
         const arr = document.createElement("span");
@@ -2380,10 +2436,10 @@ function drawQTable(container) {
   const hintWide = document.createElement("p");
   hintWide.className = "q-hint-wide";
   hintWide.textContent =
-    "up at the top, down at the bottom, left and right at the sides \u00b7 the best of the four is filled";
+    "each cell shows all four action values \u00b7 up at the top, down at the bottom, left and right at the sides \u00b7 the best one is filled";
   const hint = document.createElement("p");
   hint.className = "q-hint";
-  hint.textContent = "each cell shows the best value and its arrow \u00b7 tap a cell to see all four";
+  hint.textContent = "up top left, down top right, left bottom left, right bottom right \u00b7 the best one is filled";
 
   container.replaceChildren(table, detail, hint, hintWide);
 }
@@ -2534,7 +2590,7 @@ function drawRewardChart(canvas, rewards, episodes) {
   ctx.stroke();
 }
 
-  return { ACTIONS, C, refreshPalette, drawBoard, drawPolicy, drawQTable, drawEpsilonCurve, drawQCurve, drawRewardChart };
+  return { ACTIONS, C, refreshPalette, drawBoard, drawPolicy, setQFlash, drawQTable, drawEpsilonCurve, drawQCurve, drawRewardChart };
 })();
 /* ---- explain.js ---- */
 __mods["explain"] = (function () {
@@ -2817,10 +2873,10 @@ ranges.forEach((r) => {
 })();
 /* ---- main.js ---- */
 __mods["main"] = (function () {
-  const { createTrainer, getState, stepOnce, trainAll, greedyPath, rewardsPerEpisode, trajectories } = __mods["train"];
+  const { createTrainer, getState, stepOnce, trainAll, greedyPath, rewardsPerEpisode, trajectories, qChanges } = __mods["train"];
   const { epsilonAt } = __mods["qtable"];
   const { START, GOAL, WIDTH, HEIGHT } = __mods["world"];
-  const { drawBoard, drawPolicy, drawQTable, drawEpsilonCurve, drawRewardChart, refreshPalette } = __mods["draw"];
+  const { drawBoard, drawPolicy, drawQTable, setQFlash, drawEpsilonCurve, drawRewardChart, refreshPalette } = __mods["draw"];
   const { renderHow, drawHow } = __mods["explain"];
 /* the repository link in the header. while this is empty the mark renders plain,
    unclickable and unanimated, so a build with no repo never ships a dead link. */
@@ -2848,15 +2904,32 @@ const FRAME_MS = 1000 / 60;
 const FAST_DELAY = 16;    /* per-step delays below this batch several steps per frame */
 const PANEL_MS = 90;      /* chart repaint interval while batching */
 const BASE_MS = 320;
-const DEFAULTS = { gamma: 0.8, episodes: 500, decay: 0.1, speed: 1 };
+const DEFAULTS = { gamma: 0.8, episodes: 500, decay: 0.1, speed: 3 };
 const THEME_KEY = "gw-theme";
 const VISIBLE_EPISODES = 8;
 const POSE = ["U", "D", "L", "R"];
-const CELEBRATE_MS = 420;
-const CELEBRATE_MIN_DELAY = 100;
+const CELEBRATE_MS = 500;
+const CELEBRATE_MIN_DELAY = 40;
 
 let mode = "ready";        // ready | watching | training | stopped | done
 let lastPanel = 0;
+let flash = [];
+const FLASH_MS = 520;
+
+/* the Q tab flashes the entries a step just changed: violet up, red down.
+   At high speed several updates land in one frame, so the newest one wins. */
+function takeFlash(now) {
+  if (qChanges.length) {
+    for (const c of qChanges) flash.push({ x: c.x, y: c.y, action: c.action, delta: c.delta, t0: now });
+    qChanges.length = 0;
+    if (flash.length > 120) flash.splice(0, flash.length - 120);
+  }
+  if (flash.length) {
+    const cut = now - FLASH_MS;
+    flash = flash.filter((f) => f.t0 >= cut);
+  }
+  setQFlash(flash, now);
+}
 let speed = DEFAULTS.speed;
 let running = false;
 let raf = 0;
@@ -3037,7 +3110,7 @@ function rowFor(t) {
   row.setAttribute("aria-expanded", "false");
   row.innerHTML =
     '<span class="ep">' + t.episode + "</span>" +
-    '<span class="res">' + (t.success ? "goal" : "cut off") + "</span>" +
+    '<span class="res ' + (t.success ? "res-goal" : "res-cut") + '">' + (t.success ? "goal" : "cut off") + "</span>" +
     '<span class="steps">' + t.steps + "</span>" +
     '<span class="rew">' + t.reward + "</span>" +
     '<span class="chev">\u25be</span>';
@@ -3249,6 +3322,8 @@ function loop(now) {
   if (!running) return;
 
   const o = opts();
+  takeFlash(now);
+  if (flash.length && !el("viewQ").hidden) drawQTable(qBox);
 
   if (o.delay < FAST_DELAY) {
     fastFrame(now, o);
@@ -3269,6 +3344,7 @@ function loop(now) {
     phase = "run";
     pos = START.slice();
     resetView();
+    view.pose = "R";
     paint();
     return;
   }
@@ -3349,6 +3425,7 @@ function loop(now) {
 
   pos = START.slice();
   resetView();
+  view.pose = "R";
   paint();
 }
 
@@ -3367,6 +3444,9 @@ function finish() {
   };
   paint();
   renderEpisodes();
+  flash = [];
+  setQFlash(flash, 0);
+  drawQTable(qBox);
   setMode("done");
 }
 
@@ -3393,6 +3473,9 @@ function stopRun() {
   if (!running) return;
   halt();
   renderEpisodes();
+  flash = [];
+  setQFlash(flash, 0);
+  drawQTable(qBox);
   setMode("stopped");
 }
 

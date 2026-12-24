@@ -6,6 +6,7 @@ import {
   greedyPath,
   rewardsPerEpisode,
   trajectories,
+  qChanges,
 } from "./train.js";
 import { epsilonAt } from "./qtable.js";
 import { START, GOAL, WIDTH, HEIGHT } from "./world.js";
@@ -13,6 +14,7 @@ import {
   drawBoard,
   drawPolicy,
   drawQTable,
+  setQFlash,
   drawEpsilonCurve,
   drawRewardChart,
   refreshPalette,
@@ -45,15 +47,32 @@ const FRAME_MS = 1000 / 60;
 const FAST_DELAY = 16;    /* per-step delays below this batch several steps per frame */
 const PANEL_MS = 90;      /* chart repaint interval while batching */
 const BASE_MS = 320;
-const DEFAULTS = { gamma: 0.8, episodes: 500, decay: 0.1, speed: 1 };
+const DEFAULTS = { gamma: 0.8, episodes: 500, decay: 0.1, speed: 3 };
 const THEME_KEY = "gw-theme";
 const VISIBLE_EPISODES = 8;
 const POSE = ["U", "D", "L", "R"];
-const CELEBRATE_MS = 420;
-const CELEBRATE_MIN_DELAY = 100;
+const CELEBRATE_MS = 500;
+const CELEBRATE_MIN_DELAY = 40;
 
 let mode = "ready";        // ready | watching | training | stopped | done
 let lastPanel = 0;
+let flash = [];
+const FLASH_MS = 520;
+
+/* the Q tab flashes the entries a step just changed: violet up, red down.
+   At high speed several updates land in one frame, so the newest one wins. */
+function takeFlash(now) {
+  if (qChanges.length) {
+    for (const c of qChanges) flash.push({ x: c.x, y: c.y, action: c.action, delta: c.delta, t0: now });
+    qChanges.length = 0;
+    if (flash.length > 120) flash.splice(0, flash.length - 120);
+  }
+  if (flash.length) {
+    const cut = now - FLASH_MS;
+    flash = flash.filter((f) => f.t0 >= cut);
+  }
+  setQFlash(flash, now);
+}
 let speed = DEFAULTS.speed;
 let running = false;
 let raf = 0;
@@ -234,7 +253,7 @@ function rowFor(t) {
   row.setAttribute("aria-expanded", "false");
   row.innerHTML =
     '<span class="ep">' + t.episode + "</span>" +
-    '<span class="res">' + (t.success ? "goal" : "cut off") + "</span>" +
+    '<span class="res ' + (t.success ? "res-goal" : "res-cut") + '">' + (t.success ? "goal" : "cut off") + "</span>" +
     '<span class="steps">' + t.steps + "</span>" +
     '<span class="rew">' + t.reward + "</span>" +
     '<span class="chev">\u25be</span>';
@@ -446,6 +465,8 @@ function loop(now) {
   if (!running) return;
 
   const o = opts();
+  takeFlash(now);
+  if (flash.length && !el("viewQ").hidden) drawQTable(qBox);
 
   if (o.delay < FAST_DELAY) {
     fastFrame(now, o);
@@ -466,6 +487,7 @@ function loop(now) {
     phase = "run";
     pos = START.slice();
     resetView();
+    view.pose = "R";
     paint();
     return;
   }
@@ -546,6 +568,7 @@ function loop(now) {
 
   pos = START.slice();
   resetView();
+  view.pose = "R";
   paint();
 }
 
@@ -564,6 +587,9 @@ function finish() {
   };
   paint();
   renderEpisodes();
+  flash = [];
+  setQFlash(flash, 0);
+  drawQTable(qBox);
   setMode("done");
 }
 
@@ -590,6 +616,9 @@ function stopRun() {
   if (!running) return;
   halt();
   renderEpisodes();
+  flash = [];
+  setQFlash(flash, 0);
+  drawQTable(qBox);
   setMode("stopped");
 }
 
