@@ -1,21 +1,18 @@
-const WIDTH = 5;
-const HEIGHT = 3;
-const START = [0, 2];
-const GOAL = [4, 2];
-const WALLS = [
-  [2, 1],
-  [2, 2],
-];
+export const WIDTH = 5;
+export const HEIGHT = 3;
+export const START = [0, 2];
+export const GOAL = [4, 2];
+export const WALLS = [[2, 1], [2, 2]];
 
-function isWall(x, y) {
+export function isWall(x, y) {
   return WALLS.some(([wx, wy]) => wx === x && wy === y);
 }
 
-function isGoal(x, y) {
+export function isGoal(x, y) {
   return x === GOAL[0] && y === GOAL[1];
 }
 
-function step(state, action) {
+export function step(state, action) {
   let x = state[0];
   let y = state[1];
 
@@ -25,17 +22,8 @@ function step(state, action) {
   else if (action === 3) x += 1;
 
   const offBoard = x < 0 || x >= WIDTH || y < 0 || y >= HEIGHT;
-  if (offBoard || isWall(x, y)) {
-    return { next: state, reward: -1 };
-  }
+  if (offBoard || isWall(x, y)) return { next: state, reward: -1 };
 
   const reward = isGoal(x, y) ? 0 : -1;
   return { next: [x, y], reward };
 }
-
-export { WIDTH, HEIGHT, START, GOAL, WALLS, isWall, isGoal, step };
-
-// console.log(step([0, 2], 3));
-// console.log(step([1, 2], 3));
-// console.log(step([0, 2], 0));
-// console.log(step([4,1], 1));

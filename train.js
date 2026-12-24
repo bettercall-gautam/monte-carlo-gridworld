@@ -1,79 +1,116 @@
 import { START, step, isGoal } from "./world.js";
-import { Q, getRow, chooseAction, epsilonAt, resetQ } from "./qtable.js";
+import { getRow, chooseAction, epsilonAt, resetQ } from "./qtable.js";
 
-const EPISODES = 500;
-const MAX_STEPS = 20;
-const GAMMA = 0.8;
-const ALPHA = 0.1;
+export const MAX_STEPS = 20;
+export const ALPHA = 0.1;
 
-const rewardsPerEpisode = [];
-const stepsPerEpisode = [];
+export const rewardsPerEpisode = [];
+export const stepsPerEpisode = [];
+export const trajectories = [];
 
-function train() {
+let state = null;
+
+export function createTrainer(opts) {
   resetQ();
   rewardsPerEpisode.length = 0;
   stepsPerEpisode.length = 0;
-  function runEpisode(episode) {
-    let x = START[0];
-    let y = START[1];
-    const epsilon = epsilonAt(episode);
-    const history = [];
-    let totalReward = 0;
-    let steps = 0;
+  trajectories.length = 0;
 
-    for (let s = 0; s < MAX_STEPS; s++) {
-      const row = getRow(x, y);
-      const action = chooseAction(row, epsilon);
-      const result = step([x, y], action);
-
-      history.push({ x, y, row, action, reward: result.reward });
-      totalReward += result.reward;
-      steps++;
-
-      x = result.next[0];
-      y = result.next[1];
-
-      if (isGoal(x, y)) break;
-    }
-
-    let G = 0;
-    for (let i = history.length - 1; i >= 0; i--) {
-      const item = history[i];
-      G = item.reward + GAMMA * G;
-      item.row[item.action] =
-        item.row[item.action] + ALPHA * (G - item.row[item.action]);
-    }
-
-    return { totalReward, steps };
-  }
-
-  for (let episode = 0; episode < EPISODES; episode++) {
-    const out = runEpisode(episode);
-    rewardsPerEpisode.push(out.totalReward);
-    stepsPerEpisode.push(out.steps);
-
-    if ((episode + 1) % 50 === 0) {
-      console.log(
-        "episode",
-        episode + 1,
-        "| epsilon",
-        epsilonAt(episode).toFixed(1),
-        "| steps",
-        out.steps,
-        "| reward",
-        out.totalReward,
-      );
-    }
-  }
-
-  console.log(
-    "done | last steps",
-    stepsPerEpisode[stepsPerEpisode.length - 1],
-    "| last reward",
-    rewardsPerEpisode[rewardsPerEpisode.length - 1],
-  );
+  state = {
+    x: START[0],
+    y: START[1],
+    episode: 0,
+    steps: 0,
+    totalReward: 0,
+    path: [[START[0], START[1]]],
+    history: [],
+    finished: false,
+    opts,
+  };
+  return state;
 }
 
-export { train };
+export function getState() {
+  return state;
+}
 
-// console.log(Q[9])
+function finishEpisode() {
+  let G = 0;
+  for (let i = state.history.length - 1; i >= 0; i--) {
+    const item = state.history[i];
+    G = item.reward + state.opts.gamma * G;
+    item.row[item.action] = item.row[item.action] + ALPHA * (G - item.row[item.action]);
+  }
+
+  rewardsPerEpisode.push(state.totalReward);
+  stepsPerEpisode.push(state.steps);
+  trajectories.unshift({
+    episode: state.episode + 1,
+    steps: state.steps,
+    reward: state.totalReward,
+    success: isGoal(state.x, state.y),
+    path: state.path.slice(),
+  });
+  if (trajectories.length > 6) trajectories.pop();
+
+  state.episode++;
+  state.x = START[0];
+  state.y = START[1];
+  state.steps = 0;
+  state.totalReward = 0;
+  state.path = [[START[0], START[1]]];
+  state.history = [];
+
+  if (state.episode >= state.opts.episodes) state.finished = true;
+}
+
+export function stepOnce() {
+  if (!state || state.finished) return state;
+
+  const epsilon = epsilonAt(state.episode, state.opts.epsilonDecay);
+  const row = getRow(state.x, state.y);
+  const action = chooseAction(row, epsilon);
+  const result = step([state.x, state.y], action);
+
+  state.history.push({ row, action, reward: result.reward });
+  state.totalReward += result.reward;
+  state.steps++;
+
+  state.x = result.next[0];
+  state.y = result.next[1];
+  state.path.push([state.x, state.y]);
+
+  const reachedGoal = isGoal(state.x, state.y);
+  if (reachedGoal || state.steps >= MAX_STEPS) finishEpisode();
+
+  return state;
+}
+
+export function trainAll(opts) {
+  createTrainer(opts);
+  while (!state.finished) {
+    stepOnce();
+  }
+  return { rewardsPerEpisode, stepsPerEpisode, trajectories };
+}
+
+export function greedyPath(opts) {
+  let x = START[0];
+  let y = START[1];
+  const path = [[x, y]];
+  let totalReward = 0;
+  let steps = 0;
+
+  for (let s = 0; s < MAX_STEPS; s++) {
+    const row = getRow(x, y);
+    const action = chooseAction(row, 0);
+    const result = step([x, y], action);
+    totalReward += result.reward;
+    steps++;
+    x = result.next[0];
+    y = result.next[1];
+    path.push([x, y]);
+    if (isGoal(x, y)) break;
+  }
+  return { path, steps, totalReward };
+}

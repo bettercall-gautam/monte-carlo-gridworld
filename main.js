@@ -1,0 +1,862 @@
+import {
+  createTrainer,
+  getState,
+  stepOnce,
+  trainAll,
+  greedyPath,
+  rewardsPerEpisode,
+  trajectories,
+} from "./train.js";
+import { epsilonAt } from "./qtable.js";
+import { START, GOAL, WIDTH, HEIGHT } from "./world.js";
+import {
+  drawBoard,
+  drawPolicy,
+  drawQTable,
+  drawEpsilonCurve,
+  drawRewardChart,
+  refreshPalette,
+} from "./draw.js";
+import { renderHow, drawHow } from "./explain.js";
+
+/* the repository link in the header. while this is empty the mark renders plain,
+   unclickable and unanimated, so a build with no repo never ships a dead link. */
+const GITHUB_URL = "https://github.com/bettercall-gautam/monte-carlo-gridworld";
+
+const el = (id) => document.getElementById(id);
+
+const boardC = el("board");
+const policyC = el("policy");
+const rewardC = el("reward");
+const epsC = el("eps");
+const qBox = el("qtable");
+const listBox = el("trajectories");
+
+const sliders = {
+  gamma: el("gamma"),
+  episodes: el("episodes"),
+  decay: el("decay"),
+};
+
+const SPEEDS = [1, 2, 5, 10, 50];
+const BASE_MS = 320;
+const DEFAULTS = { gamma: 0.8, episodes: 500, decay: 0.1, speed: 1 };
+const THEME_KEY = "gw-theme";
+const VISIBLE_EPISODES = 8;
+const POSE = ["U", "D", "L", "R"];
+const CELEBRATE_MS = 420;
+const CELEBRATE_MIN_DELAY = 100;
+
+let mode = "ready";        // ready | watching | training | stopped | done
+let speed = DEFAULTS.speed;
+let running = false;
+let raf = 0;
+
+let pos = START.slice();
+let seg = null;
+let pending = null;
+let lastEpisode = false;
+let phase = "run";
+let celebrateT0 = 0;
+let celebrateWin = false;
+let openEpisode = null;
+
+let view = {
+  trail: [START.slice()],
+  agent: START.slice(),
+  pose: "R",
+  ring: null,
+};
+
+function opts() {
+  return {
+    gamma: parseFloat(sliders.gamma.value),
+    episodes: parseInt(sliders.episodes.value, 10),
+    epsilonDecay: parseFloat(sliders.decay.value),
+    delay: delayMs(),
+  };
+}
+
+function delayMs() {
+  return Math.max(6, Math.round(BASE_MS / speed));
+}
+
+const ease = (p) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
+
+/* ---------- labels ---------- */
+
+function syncLabels() {
+  const o = opts();
+  el("gammaVal").textContent = o.gamma.toFixed(2);
+  el("episodesVal").textContent = o.episodes;
+  el("decayVal").textContent = o.epsilonDecay.toFixed(2);
+  el("delayVal").textContent = delayMs() + " ms / step";
+  el("statusLine").querySelector(".st-eps").textContent =
+    "epsilon " + currentEpsilon().toFixed(2);
+  for (const b of document.querySelectorAll(".speed")) {
+    const on = Number(b.dataset.speed) === speed;
+    b.classList.toggle("is-on", on);
+    b.setAttribute("aria-pressed", String(on));
+  }
+}
+
+function currentEpsilon() {
+  if (mode === "done") return epsilonAt(Math.max(0, opts().episodes - 1), opts().epsilonDecay);
+  const st = getState();
+  return epsilonAt(st ? st.episode : 0, opts().epsilonDecay);
+}
+
+function setMode(next) {
+  mode = next;
+  const o = opts();
+  const st = getState();
+  const head = el("routeHead");
+  const status = el("stStatus");
+  const epSpan = el("stEpisodes");
+
+  const busy = next === "watching" || next === "training";
+  const lgRoute = el("lgRoute");
+  if (lgRoute) lgRoute.textContent = next === "watching" ? "Episode trail" : "Learned route";
+
+  if (next === "done") {
+    const best = greedyPath(o);
+    head.innerHTML =
+      '<span class="rh-main">Learned route: ' + best.steps + ' steps</span>' +
+      '<span class="rh-dot">\u00b7</span>' +
+      '<span class="rh-muted">' + best.totalReward + " reward</span>";
+    status.textContent = "Done";
+    epSpan.textContent = o.episodes + " / " + o.episodes + " episodes";
+  } else if (next === "ready") {
+    head.innerHTML = '<span class="rh-main">Ready to train</span>';
+    status.textContent = "Not started";
+    epSpan.textContent = "0 / " + o.episodes + " episodes";
+  } else if (next === "stopped") {
+    // a stopped run names the episode it stopped in, not the count it finished
+    const stopAt = Math.min((st ? st.episode : 0) + 1, o.episodes);
+    head.innerHTML = '<span class="rh-main">Stopped</span>' +
+      '<span class="rh-dot">\u00b7</span>' +
+      '<span class="rh-muted">episode ' + stopAt + " of " + o.episodes + "</span>";
+    status.textContent = "Stopped";
+    epSpan.textContent = stopAt + " / " + o.episodes + " episodes";
+  } else {
+    head.innerHTML = '<span class="rh-main">' + (next === "watching" ? "Watching" : "Training") + "</span>";
+    status.textContent = next === "watching" ? "Watching" : "Training";
+    epSpan.textContent = "Current episode " + (st ? Math.min(st.episode + 1, o.episodes) : 0) +
+      " / " + o.episodes;
+  }
+
+  el("stop").disabled = !busy;
+  // nothing that changes the run is usable while it is running
+  el("watch").disabled = busy;
+  el("train").disabled = busy;
+  el("resetSettings").disabled = busy;
+  el("restart").disabled = busy;
+  for (const s of Object.values(sliders)) s.disabled = busy;
+
+  el("statusLine").querySelector(".st-eps").textContent =
+    "epsilon " + (next === "done" ? epsilonAt(o.episodes - 1, o.epsilonDecay) : currentEpsilon()).toFixed(2);
+}
+
+/* ---------- panels ---------- */
+
+function stepsFor(t) {
+  const gamma = opts().gamma;
+  const cells = t.path;
+  const out = [];
+  for (let i = 1; i < cells.length; i++) {
+    const a = cells[i - 1];
+    const b = cells[i];
+    const blocked = a[0] === b[0] && a[1] === b[1];
+    let move = "blocked";
+    if (!blocked) {
+      if (b[1] === a[1] - 1) move = "\u2191 up";
+      else if (b[1] === a[1] + 1) move = "\u2193 down";
+      else if (b[0] === a[0] - 1) move = "\u2190 left";
+      else move = "\u2192 right";
+    }
+    const reward = b[0] === GOAL[0] && b[1] === GOAL[1] ? 0 : -1;
+    out.push({ step: i, cell: a, move: move, reward: reward });
+  }
+  let g = 0;
+  for (let i = out.length - 1; i >= 0; i--) {
+    g = out[i].reward + gamma * g;
+    out[i].ret = g;
+  }
+  return out;
+}
+
+function detailFor(t) {
+  const wrap = document.createElement("div");
+  wrap.className = "eps-detail";
+  wrap.innerHTML =
+    '<div class="steps-head"><span>step</span><span>cell</span><span>move</span>' +
+    '<span>reward</span><span>return (g)</span></div>';
+  for (const s of stepsFor(t)) {
+    const row = document.createElement("div");
+    row.className = "steps-row";
+    row.innerHTML =
+      "<span>" + s.step + "</span>" +
+      "<span>" + s.cell[0] + "," + s.cell[1] + "</span>" +
+      '<span class="s-move">' + s.move + "</span>" +
+      '<span class="s-reward">' + s.reward + "</span>" +
+      '<span class="s-return">' + s.ret.toFixed(2) + "</span>";
+    wrap.appendChild(row);
+  }
+  return wrap;
+}
+
+function rowFor(t) {
+  const row = document.createElement("div");
+  row.className = "eps-row";
+  row.tabIndex = 0;
+  row.setAttribute("role", "button");
+  row.setAttribute("aria-expanded", "false");
+  row.innerHTML =
+    '<span class="ep">' + t.episode + "</span>" +
+    '<span class="res">' + (t.success ? "goal" : "cut off") + "</span>" +
+    '<span class="steps">' + t.steps + "</span>" +
+    '<span class="rew">' + t.reward + "</span>" +
+    '<span class="chev">\u25be</span>';
+
+  const toggle = () => {
+    if (openEpisode === t.episode) {
+      openEpisode = null;
+    } else {
+      openEpisode = t.episode;
+    }
+    renderEpisodes();
+  };
+  row.addEventListener("click", toggle);
+  row.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      toggle();
+    }
+  });
+  return row;
+}
+
+function renderEpisodes() {
+  const list = trajectories.slice(0, VISIBLE_EPISODES);
+  const nodes = [];
+  for (const t of list) {
+    const row = rowFor(t);
+    if (openEpisode === t.episode) {
+      row.classList.add("is-open");
+      row.setAttribute("aria-expanded", "true");
+      row.querySelector(".chev").textContent = "\u25b4";
+    }
+    nodes.push(row);
+    if (openEpisode === t.episode) nodes.push(detailFor(t));
+  }
+  listBox.replaceChildren(...nodes);
+  renderBest();
+}
+
+function renderBest() {
+  const box = el("bestLine");
+  if (!trajectories.length) {
+    box.innerHTML = '<span class="mute">No episodes yet.</span>';
+    return;
+  }
+  let best = trajectories[0];
+  for (const t of trajectories) if (t.steps < best.steps) best = t;
+  const first = [...trajectories].reverse().find((t) => t.steps === best.steps) || best;
+  box.innerHTML =
+    "first episode to reach the best step count: <b>episode " + first.episode +
+    " \u00b7 " + first.steps + " steps</b>";
+}
+
+function paint() {
+  drawBoard(boardC, view);
+}
+
+/* the policy only exists once an episode has run: before that the tab shows
+   the empty board plus a note, and no arrows */
+const policyNotes = [el("policyNote"), el("policyNoteWide")];
+function paintPolicy() {
+  const trained = rewardsPerEpisode.length > 0;
+  drawPolicy(policyC, trained);
+  for (const n of policyNotes) n.hidden = trained;
+}
+
+function drawPanels(o) {
+  drawQTable(qBox);
+  paintPolicy();
+  drawRewardChart(rewardC, rewardsPerEpisode, o.episodes);
+  drawEpsilonCurve(epsC, o.episodes, o.epsilonDecay);
+}
+
+function layout() {
+  const o = opts();
+  paint();
+  paintPolicy();
+  drawRewardChart(rewardC, rewardsPerEpisode, o.episodes);
+  drawEpsilonCurve(epsC, o.episodes, o.epsilonDecay, liveUpTo());
+}
+
+function liveUpTo() {
+  if (mode === "watching" || mode === "training") {
+    const st = getState();
+    return st ? st.episode : 0;
+  }
+  return null;
+}
+
+function fullRedraw() {
+  layout();
+  drawQTable(qBox);
+  renderEpisodes();
+}
+
+/* ---------- run control ---------- */
+
+function halt() {
+  running = false;
+  if (raf) cancelAnimationFrame(raf);
+  raf = 0;
+  seg = null;
+  pending = null;
+  phase = "run";
+  view.ring = null;
+}
+
+function resetView() {
+  view = {
+    trail: [pos.slice()],
+    agent: pos.slice(),
+    pose: POSE[getState().lastAction] || "R",
+    ring: null,
+  };
+}
+
+function startWatch() {
+  halt();
+  const o = opts();
+  createTrainer(o);
+  running = true;
+  lastEpisode = false;
+  openEpisode = null;
+  pos = START.slice();
+  resetView();
+  setMode("watching");
+  listBox.replaceChildren();
+  renderBest();
+  drawPanels(o);
+  paint();
+  raf = requestAnimationFrame(loop);
+}
+
+function route(path) {
+  const out = [];
+  for (const p of path) {
+    const i = out.findIndex((q) => q[0] === p[0] && q[1] === p[1]);
+    if (i >= 0) out.length = i + 1;
+    else out.push([p[0], p[1]]);
+  }
+  return out;
+}
+
+function trailPoints(path) {
+  const cells = route(path);
+  const pts = cells.slice(0, Math.max(0, cells.length - 1)).map((p) => p.slice());
+  pts.push([pos[0], pos[1]]);
+  return pts;
+}
+
+function loop(now) {
+  raf = requestAnimationFrame(loop);
+  if (!running) return;
+
+  const o = opts();
+
+  if (phase === "celebrate") {
+    const p = Math.min(1, (now - celebrateT0) / CELEBRATE_MS);
+    view.ring = celebrateWin ? { p } : null;
+    paint();
+    if (p < 1) return;
+
+    view.ring = null;
+    if (lastEpisode) {
+      finish();
+      return;
+    }
+    phase = "run";
+    pos = START.slice();
+    resetView();
+    paint();
+    return;
+  }
+
+  if (!seg) {
+    const before = getState().episode;
+    const s = stepOnce();
+    if (!s) return;
+
+    const ended = s.episode !== before;
+    const t = ended ? trajectories[0] : null;
+    const target = ended ? t.path[t.path.length - 1] : [s.x, s.y];
+
+    seg = {
+      from: pos.slice(),
+      to: target.slice(),
+      path: ended ? t.path.slice() : s.path.slice(),
+      pose: POSE[s.lastAction] || "R",
+      t0: now,
+      dur: o.delay,
+    };
+
+    if (ended) {
+      pending = t;
+      renderEpisodes();
+      drawQTable(qBox);
+      paintPolicy();
+      drawRewardChart(rewardC, rewardsPerEpisode, o.episodes);
+      drawEpsilonCurve(epsC, o.episodes, o.epsilonDecay, liveUpTo());
+      if (s.finished) lastEpisode = true;
+    }
+
+    if (mode === "watching") {
+      el("stEpisodes").textContent =
+        "Current episode " + Math.min(s.episode + 1, o.episodes) + " / " + o.episodes;
+      el("statusLine").querySelector(".st-eps").textContent =
+        "epsilon " + epsilonAt(s.episode, o.epsilonDecay).toFixed(2);
+    }
+  }
+
+  const p = Math.min(1, (now - seg.t0) / seg.dur);
+  const e = ease(p);
+  pos = [
+    seg.from[0] + (seg.to[0] - seg.from[0]) * e,
+    seg.from[1] + (seg.to[1] - seg.from[1]) * e,
+  ];
+
+  view.agent = pos;
+  view.pose = seg.pose;
+  view.trail = trailPoints(seg.path);
+  paint();
+
+  if (p < 1) return;
+
+  pos = seg.to.slice();
+  seg = null;
+
+  if (!pending) return;
+
+  const t = pending;
+  pending = null;
+
+  if (o.delay >= CELEBRATE_MIN_DELAY) {
+    phase = "celebrate";
+    celebrateT0 = now;
+    celebrateWin = t.success;
+    view.trail = route(t.path).map((q) => q.slice());
+    view.agent = pos.slice();
+    view.pose = t.success ? "win" : "fail";
+    paint();
+    return;
+  }
+
+  if (lastEpisode) {
+    finish();
+    return;
+  }
+
+  pos = START.slice();
+  resetView();
+  paint();
+}
+
+function finish() {
+  halt();
+  const o = opts();
+  const t = trajectories[0];
+  const end = t ? t.path[t.path.length - 1] : START;
+  const best = greedyPath(o);
+
+  view = {
+    trail: t ? route(t.path).map((q) => q.slice()) : [START.slice()],
+    agent: end.slice(),
+    pose: "R",
+    ring: null,
+  };
+  paint();
+  renderEpisodes();
+  setMode("done");
+}
+
+function trainFast() {
+  halt();
+  const o = opts();
+  running = true;
+  lastEpisode = false;
+  openEpisode = null;
+  setMode("training");
+  listBox.replaceChildren();
+
+  setTimeout(() => {
+    if (!running) return;
+    trainAll(o);
+    running = false;
+    renderEpisodes();
+    drawPanels(o);
+    finish();
+  }, 30);
+}
+
+function stopRun() {
+  if (!running) return;
+  halt();
+  renderEpisodes();
+  setMode("stopped");
+}
+
+/* ---------- ready / restart ---------- */
+
+function goReady() {
+  halt();
+  const o = opts();
+  createTrainer(o);
+  pos = START.slice();
+  resetView();
+  openEpisode = null;
+  listBox.replaceChildren();
+  renderBest();
+  drawPanels(o);
+  paint();
+  setMode("ready");
+  hideConfirm();
+}
+
+function resetSettings() {
+  sliders.gamma.value = DEFAULTS.gamma;
+  sliders.episodes.value = DEFAULTS.episodes;
+  sliders.decay.value = DEFAULTS.decay;
+  setSpeed(DEFAULTS.speed, false);
+  syncLabels();
+  for (const s of Object.values(sliders)) s.dispatchEvent(new Event("input"));
+  drawEpsilonCurve(epsC, opts().episodes, opts().epsilonDecay);
+  drawRewardChart(rewardC, rewardsPerEpisode, opts().episodes);
+  if (mode === "done") setMode("done");
+  else if (mode === "ready") setMode("ready");
+}
+
+/* ---------- theme ---------- */
+
+function applyTheme(theme, persist) {
+  document.documentElement.dataset.theme = theme;
+  el("themeLight").setAttribute("aria-pressed", String(theme === "light"));
+  el("themeDark").setAttribute("aria-pressed", String(theme === "dark"));
+  if (persist) {
+    try { localStorage.setItem(THEME_KEY, theme); } catch (e) { /* file:// with storage blocked */ }
+  }
+  refreshPalette();
+  fullRedraw();
+  if (howVisible()) drawHow();
+}
+
+function initTheme() {
+  let saved = null;
+  try {
+    saved = localStorage.getItem(THEME_KEY);
+  } catch (e) {
+    saved = null;
+  }
+  const system = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
+    ? "dark"
+    : "light";
+  applyTheme(saved === "dark" || saved === "light" ? saved : system, false);
+}
+
+/* ---------- tabs ---------- */
+
+const TABS = [
+  ["tabPath", "viewPath"],
+  ["tabPolicy", "viewPolicy"],
+  ["tabQ", "viewQ"],
+];
+
+function showTab(id) {
+  for (const [tabId, viewId] of TABS) {
+    const on = tabId === id;
+    el(tabId).classList.toggle("is-on", on);
+    el(tabId).setAttribute("aria-selected", String(on));
+    el(viewId).hidden = !on;
+  }
+  const legend = document.querySelector(".legend");
+  if (legend) legend.hidden = id === "tabQ";
+  fullRedraw();
+}
+
+/* ---------- page nav ---------- */
+
+const howRoot = el("howRoot");
+
+function howVisible() {
+  return howRoot && !howRoot.hidden;
+}
+
+function showPage(id) {
+  const train = id !== "how";
+  el("navTrain").classList.toggle("is-on", train);
+  el("navTrain").setAttribute("aria-selected", String(train));
+  el("navHow").classList.toggle("is-on", !train);
+  el("navHow").setAttribute("aria-selected", String(!train));
+  el("trainRoot").hidden = !train;
+  howRoot.hidden = train;
+  if (train) {
+    fullRedraw();
+  } else {
+    renderHow();
+    drawHow();
+  }
+}
+
+/* ---------- nav motion ---------- */
+
+/* each label becomes one span per letter, so the hover wave can stagger them.
+   the button keeps its own accessible name, so the split is invisible to it. */
+/* the two nav glyphs: the board itself (5 by 3 cells, the wall column filled) and a
+   question mark drawn as a path so both sit at the same stroke weight as the label */
+const NAV_BOARD_ICON =
+  '<svg class="nav-ico" viewBox="0 0 18 10.8" aria-hidden="true" focusable="false">' +
+  '<g fill="none" stroke="currentColor" stroke-width="0.9">' +
+  '<rect x="0.45" y="0.45" width="17.1" height="9.9"/>' +
+  '<path d="M3.6 0.45v9.9M7.2 0.45v9.9M10.8 0.45v9.9M14.4 0.45v9.9"/>' +
+  '<path d="M0.45 3.6h17.1M0.45 7.2h17.1"/>' +
+  '</g>' +
+  '<path d="M7.2 3.6h3.6v3.6H7.2zM7.2 7.2h3.6v3.6H7.2z" fill="currentColor"/>' +
+  '</svg>';
+
+const NAV_HELP_ICON =
+  '<svg class="nav-ico" viewBox="0 0 10 11" aria-hidden="true" focusable="false">' +
+  '<path d="M2.35 3.1a2.65 2.65 0 1 1 4.55 1.6c-.55.6-1.15.95-1.55 1.5-.25.35-.3.6-.3 1.05v.35" ' +
+  'fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>' +
+  '<circle cx="5.05" cy="9.55" r="0.72" fill="currentColor"/>' +
+  '</svg>';
+
+function buildNav() {
+  for (const btn of document.querySelectorAll(".navlink")) {
+    if (btn.dataset.built) continue;
+    const label = btn.textContent.trim();
+    const tipText = btn.dataset.tip || "";
+    btn.dataset.built = "1";
+    btn.setAttribute("aria-label", label);
+
+    const ico = document.createElement("span");
+    ico.className = "nav-ico-wrap";
+    ico.innerHTML = btn.id === "navTrain" ? NAV_BOARD_ICON : NAV_HELP_ICON;
+
+    const word = document.createElement("span");
+    word.className = "nav-word";
+    word.setAttribute("aria-hidden", "true");
+    let i = 0;
+    for (const ch of label) {
+      const l = document.createElement("span");
+      l.className = "ltr";
+      l.style.setProperty("--i", String(i++));
+      l.textContent = ch === " " ? "\u00a0" : ch;
+      word.appendChild(l);
+    }
+
+    const tip = document.createElement("span");
+    tip.className = "tip";
+    tip.id = "tip-" + btn.id;
+    tip.setAttribute("role", "tooltip");
+    tip.textContent = tipText;
+
+    btn.replaceChildren(ico, word, tip);
+    btn.setAttribute("aria-describedby", tip.id);
+  }
+}
+
+buildNav();
+
+/* ---------- github mark ---------- */
+
+function wireGithubMark() {
+  const mark = el("ghMark");
+  if (!mark || !GITHUB_URL) return;
+  const link = document.createElement("a");
+  link.className = "gh";
+  link.href = GITHUB_URL;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.setAttribute("aria-label", "GitHub repository");
+  link.innerHTML = mark.innerHTML;
+  mark.replaceWith(link);
+}
+
+wireGithubMark();
+
+/* ---------- confirm ---------- */
+
+function showConfirm() {
+  el("restart").hidden = true;
+  el("confirmWrap").hidden = false;
+  el("confirmRestart").focus();
+}
+
+function hideConfirm() {
+  el("restart").hidden = false;
+  el("confirmWrap").hidden = true;
+}
+
+/* ---------- speed ---------- */
+
+function setSpeed(next, redraw) {
+  speed = next;
+  for (const b of document.querySelectorAll(".speed")) {
+    const on = Number(b.dataset.speed) === speed;
+    b.classList.toggle("is-on", on);
+    b.setAttribute("aria-pressed", String(on));
+  }
+  el("delayVal").textContent = delayMs() + " ms / step";
+  if (redraw && mode === "ready") setMode("ready");
+}
+
+/* ---------- wiring ---------- */
+
+/* the hairline slider shows its value as a filled segment, so the fill has to be
+   repainted whenever the value changes */
+function paintRange(input) {
+  const min = parseFloat(input.min);
+  const max = parseFloat(input.max);
+  const v = parseFloat(input.value);
+  const f = max > min ? (v - min) / (max - min) : 0;
+  input.style.setProperty("--fill", (f * 100).toFixed(3) + "%");
+  input.style.setProperty("--f", f.toFixed(5));
+}
+
+for (const s of Object.values(sliders)) {
+  paintRange(s);
+  s.addEventListener("input", () => paintRange(s));
+}
+
+/* ---------- relative drag ----------
+   A native range jumps to the pointer on press, so a stray click can move a
+   setting and read as a bug. Pressing now only arms the drag: the value moves
+   by the pointer's travel from where the press landed, never to the pointer
+   itself. Keyboard use is untouched. */
+function relativeDrag(input) {
+  let live = false;
+  let id = null;
+  let startX = 0;
+  let startValue = 0;
+  let width = 1;
+  let moved = false;
+
+  const snap = (v) => {
+    const min = parseFloat(input.min);
+    const max = parseFloat(input.max);
+    const step = parseFloat(input.step) || 1;
+    const n = Math.round((Math.min(max, Math.max(min, v)) - min) / step);
+    return Math.min(max, Math.max(min, min + n * step));
+  };
+
+  const set = (v) => {
+    const next = String(Number(snap(v).toFixed(6)));
+    if (next !== input.value) {
+      input.value = next;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  };
+
+  input.addEventListener("pointerdown", (e) => {
+    if (input.disabled || e.button !== 0) return;
+    e.preventDefault();
+    live = true;
+    moved = false;
+    id = e.pointerId;
+    startX = e.clientX;
+    startValue = parseFloat(input.value);
+    width = input.getBoundingClientRect().width || 1;
+    input.classList.add("is-dragging");
+    try { input.setPointerCapture(id); } catch (err) {}
+    input.focus({ preventScroll: true });
+  });
+
+  input.addEventListener("pointermove", (e) => {
+    if (!live || e.pointerId !== id) return;
+    const dx = e.clientX - startX;
+    if (Math.abs(dx) >= 1) moved = true;
+    const min = parseFloat(input.min);
+    const max = parseFloat(input.max);
+    set(startValue + (dx / width) * (max - min));
+  });
+
+  const end = (e) => {
+    if (!live || (e && e.pointerId !== id)) return;
+    live = false;
+    input.classList.remove("is-dragging");
+    try { input.releasePointerCapture(id); } catch (err) {}
+    if (moved) input.dispatchEvent(new Event("change", { bubbles: true }));
+    id = null;
+  };
+
+  input.addEventListener("pointerup", end);
+  input.addEventListener("pointercancel", end);
+}
+
+for (const s of Object.values(sliders)) relativeDrag(s);
+
+sliders.gamma.addEventListener("input", () => {
+  syncLabels();
+  if (mode === "done") setMode("done");
+});
+
+sliders.episodes.addEventListener("input", () => {
+  syncLabels();
+  drawEpsilonCurve(epsC, opts().episodes, opts().epsilonDecay);
+  drawRewardChart(rewardC, rewardsPerEpisode, opts().episodes);
+  if (mode === "done" || mode === "ready") setMode(mode);
+});
+
+sliders.decay.addEventListener("input", () => {
+  syncLabels();
+  drawEpsilonCurve(epsC, opts().episodes, opts().epsilonDecay);
+  if (mode === "done" || mode === "ready") setMode(mode);
+});
+
+el("watch").addEventListener("click", startWatch);
+el("train").addEventListener("click", trainFast);
+el("stop").addEventListener("click", stopRun);
+
+el("resetSettings").addEventListener("click", resetSettings);
+
+el("restart").addEventListener("click", showConfirm);
+el("cancelRestart").addEventListener("click", hideConfirm);
+el("confirmRestart").addEventListener("click", goReady);
+
+for (const b of document.querySelectorAll(".speed")) {
+  b.addEventListener("click", () => setSpeed(Number(b.dataset.speed), true));
+}
+
+el("themeLight").addEventListener("click", () => applyTheme("light", true));
+el("themeDark").addEventListener("click", () => applyTheme("dark", true));
+
+for (const [tabId] of TABS) {
+  el(tabId).addEventListener("click", () => showTab(tabId));
+}
+
+el("navTrain").addEventListener("click", () => showPage("train"));
+el("navHow").addEventListener("click", () => showPage("how"));
+
+window.addEventListener("resize", () => {
+  layout();
+  if (howVisible()) drawHow();
+});
+
+/* ---------- boot ---------- */
+
+initTheme();
+syncLabels();
+goReady();
+
+if (document.fonts && document.fonts.ready) {
+  document.fonts.ready.then(() => {
+    fullRedraw();
+    if (howVisible()) drawHow();
+    if (mode === "ready") setMode("ready");
+  });
+}
