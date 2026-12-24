@@ -6,6 +6,8 @@ https://bettercall-gautam.github.io/monte-carlo-gridworld/
 
 ![The page running](screenshots/demo.gif)
 
+[![Watch the product tour](screenshots/tour-poster.png)](screenshots/product-tour.mp4)
+
 ![Train page, Path tab, 1440 wide](screenshots/train-path-1440.png)
 
 ## Features
