@@ -361,6 +361,9 @@ body {
 .board-panel.is-wide .legend { grid-column: 1 / -1; }
 .board-panel.is-wide #viewPath { grid-column: 1; display: block; }
 .board-panel.is-wide #viewPolicy { grid-column: 2; }
+/* an explicit display beats the hidden attribute, so a switched-off view stayed
+   on screen under the one you picked: make hidden win everywhere */
+#viewPath[hidden], #viewPolicy[hidden], #viewQ[hidden] { display: none !important; }
 
 .view-cap { display: none; }
 .board-panel.is-wide .view-cap {
@@ -975,16 +978,15 @@ input[type="range"]:disabled::-moz-range-thumb { background: var(--disabled); }
 .legend[hidden] { display: none; }
 .q-hint[hidden], .q-hint-wide[hidden] { display: none; }
 
-@container board (max-width: 560px) {
+@container board (max-width: 100000px) {
   .qcell {
     display: grid;
     grid-template-columns: 1fr;
     align-content: center;
-    gap: 1px;
+    gap: 2px;
     padding: 4px 5px;
-    /* the cell is about a fifth of the board: keep the values as large as the
-       cell allows, with 10px as the floor at 390 */
-    font-size: clamp(10px, 2.3cqi, 13px);
+    /* the values read as one tight column in every cell, at every width */
+    font-size: clamp(11px, 1.6cqi, 22px);
   }
   .qcell .q-up,
   .qcell .q-down,
@@ -997,6 +999,8 @@ input[type="range"]:disabled::-moz-range-thumb { background: var(--disabled); }
     gap: 3px;
     line-height: 1.2;
   }
+  .qcell .q-up, .qcell .q-down, .qcell .q-left, .qcell .q-right { justify-self: center; }
+  .qcell .q-dir { font-size: 0.72em; }
   .qcell .q-best {
     display: inline-block;
     padding: 0 3px;
