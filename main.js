@@ -327,8 +327,23 @@ function drawPanels(o) {
   drawEpsilonCurve(epsC, o.episodes, o.epsilonDecay);
 }
 
+/* the board is drawn at a 5:3 cell grid: let it use the height the column has,
+   so the card never leaves a hole under the board */
+function fitCanvas(c) {
+  const holder = c.parentElement;
+  if (!holder || holder.hidden) return;
+  const pad = parseFloat(getComputedStyle(holder).paddingTop) || 0;
+  const w = holder.clientWidth;
+  const h = holder.clientHeight - pad;
+  if (!w) return;
+  c.style.width = "";
+  if (h > 0 && h < (w * 3) / 5) c.style.width = Math.round((h * 5) / 3) + "px";
+}
+
 function layout() {
   const o = opts();
+  fitCanvas(boardC);
+  fitCanvas(policyC);
   paint();
   paintPolicy();
   drawRewardChart(rewardC, rewardsPerEpisode, o.episodes);

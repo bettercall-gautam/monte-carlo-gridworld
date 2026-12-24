@@ -115,6 +115,8 @@ body {
   max-width: 1440px;
   margin: 0 auto;
   padding: 17px 60px 56px;   /* the top 17px is room for the nav tooltip */
+  container-type: inline-size;
+  container-name: page;
 }
 
 /* ---------- masthead ---------- */
@@ -325,9 +327,26 @@ body {
 
 .top {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 472px;
-  gap: 44px;
+  grid-template-columns: minmax(0, 1fr) minmax(340px, 34%);
+  gap: clamp(20px, 3vw, 44px);
   align-items: stretch;
+}
+
+/* Two columns only while the content really has the room for them.
+   Measured: the controls column needs ~588px of height at its natural size and
+   the board only reaches that height at a content width of about 1180px, so
+   below that the board sits above the controls and neither card has a hole. */
+/* In the two-column layout the controls are a rail: they keep their natural
+   height and stay in view while the taller board/Q panel scrolls. */
+@media (min-width: 1300px) {
+  .top > .controls { align-self: start; position: sticky; top: 20px; }
+}
+
+@container page (max-width: 1180px) {
+  .top {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
 }
 
 .charts {
@@ -346,6 +365,8 @@ body {
   flex-direction: column;
   padding: 0 14px;
   min-width: 0;
+  container-type: inline-size;
+  container-name: board;
 }
 
 .tabs {
@@ -376,6 +397,7 @@ body {
 .tab:focus-visible { outline: 2px solid var(--violet); outline-offset: -2px; }
 
 .view { padding-top: 15px; }
+#viewPath { flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: center; }
 .view[hidden] { display: none; }
 
 .view canvas {
@@ -928,14 +950,16 @@ input[type="range"]:disabled::-moz-range-thumb { background: var(--disabled); }
 .legend[hidden] { display: none; }
 .q-hint[hidden], .q-hint-wide[hidden] { display: none; }
 
-@media (max-width: 760px) {
+@container board (max-width: 560px) {
   .qcell {
     display: grid;
     grid-template-columns: 1fr;
     align-content: center;
     gap: 1px;
     padding: 4px 5px;
-    font-size: 10px;
+    /* the cell is about a fifth of the board: keep the values as large as the
+       cell allows, with 10px as the floor at 390 */
+    font-size: clamp(10px, 2.3cqi, 13px);
   }
   .qcell .q-up,
   .qcell .q-down,
@@ -1060,6 +1084,10 @@ input[type="range"]:disabled::-moz-range-thumb { background: var(--disabled); }
    visual goes above the copy the same way it does on a phone */
 @media (max-width: 1200px) {
   .how-body { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  /* the controls column is narrow here: keep the buttons on one line and let
+     the status wrap instead of clipping */
+  .btn { font-size: 12.5px; padding: 0 8px; white-space: nowrap; }
+  .status { white-space: normal; flex-wrap: wrap; row-gap: 4px; }
   .how-visual { max-width: 560px; }
 }
 
