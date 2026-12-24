@@ -466,18 +466,22 @@ body {
   transition: background-color 140ms ease-out, transform 170ms cubic-bezier(0.34, 0.1, 0.2, 1);
 }
 .tab-word { display: inline-block; gap: 0; }
-.navlink:hover .nav-face,
-.tab:hover .tab-word { transform: scale(1.09); }
-.navlink:active .nav-face,
-.tab:active .tab-word { transform: scale(1.15); background-color: var(--mark-strong); }
+/* Hover and press only exist on a device with a real pointer and real hover. On a
+   touch screen the browser keeps the pressed state on whatever was touched last, so
+   the block would follow a finger around the page while scrolling. There, only the
+   selected label ever carries the block. */
+@media (hover: hover) and (pointer: fine) {
+  .navlink:hover .nav-face,
+  .tab:hover .tab-word { transform: scale(1.09); }
+  .navlink:active .nav-face,
+  .tab:active .tab-word { transform: scale(1.15); background-color: var(--mark-strong); }
+  .navlink.is-on:active .nav-face,
+  .tab.is-on:active .tab-word { background-color: var(--mark-strong); }
+  .navlink:active .nav-face,
+  .tab:active .tab-word { color: var(--mark-ink); }
+}
 .navlink.is-on .nav-face,
-.tab.is-on .tab-word { background-color: var(--mark); }
-.navlink.is-on:active .nav-face,
-.tab.is-on:active .tab-word { background-color: var(--mark-strong); }
-.navlink.is-on .nav-face,
-.tab.is-on .tab-word,
-.navlink:active .nav-face,
-.tab:active .tab-word { color: var(--mark-ink); }
+.tab.is-on .tab-word { background-color: var(--mark); color: var(--mark-ink); }
 @media (prefers-reduced-motion: reduce) {
   .nav-face, .tab-word { transition: background-color 140ms ease-out; }
   .navlink:hover .nav-face, .tab:hover .tab-word,
