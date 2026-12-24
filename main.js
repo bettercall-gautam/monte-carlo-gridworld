@@ -902,6 +902,165 @@ function howVisible() {
   return howRoot && !howRoot.hidden;
 }
 
+/* ---------- the reading lens on the How page ---------- */
+
+/* Each word of the How page's prose becomes its own inline-block, so it can grow
+   without touching the layout: no line moves and nothing reflows. Only the word
+   under the pointer grows, and it eases back to exactly 1 the moment the pointer
+   leaves it. No falloff, no neighbours, no colour. Pointer devices only. */
+const LENS_MAX = 1.2;
+
+const lens = (() => {
+  const root = el("howRoot");
+  const fine = window.matchMedia("(hover: hover) and (pointer: fine)");
+  const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const SEL = "p, li";
+  let words = [];
+  let built = false;
+  let frame = 0;
+  let pending = null;
+
+  function active() {
+    return fine.matches && !calm.matches;
+  }
+
+  function unsplit() {
+    for (const s of root.querySelectorAll("span.mw")) {
+      s.replaceWith(document.createTextNode(s.textContent));
+    }
+    for (const b of root.querySelectorAll(SEL)) b.normalize();
+    words = [];
+    built = false;
+    frame = 0;
+    pending = null;
+  }
+
+  function split() {
+    for (const block of root.querySelectorAll(SEL)) {
+      const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, null);
+      const nodes = [];
+      let n;
+      while ((n = walker.nextNode())) if (n.nodeValue && /\S/.test(n.nodeValue)) nodes.push(n);
+      for (const node of nodes) {
+        const frag = document.createDocumentFragment();
+        for (const part of node.nodeValue.split(/(\s+)/)) {
+          if (!part) continue;
+          if (/^\s+$/.test(part)) {
+            frag.appendChild(document.createTextNode(part));
+            continue;
+          }
+          const w = document.createElement("span");
+          w.className = "mw";
+          w.textContent = part;
+          frag.appendChild(w);
+        }
+        node.replaceWith(frag);
+      }
+    }
+    built = true;
+  }
+
+  function measure() {
+    const sx = window.scrollX;
+    const sy = window.scrollY;
+    words = [];
+    for (const s of root.querySelectorAll("span.mw")) {
+      const r = s.getBoundingClientRect();
+      if (!r.width) continue;
+      words.push({ el: s, l: r.left + sx, r: r.right + sx, t: r.top + sy, b: r.bottom + sy, s: 1 });
+    }
+  }
+
+  /* the word the pointer is over, or the nearest one when it is sitting in the
+     gap between two words, so crossing a space does not make the text flicker */
+  function pick(x, y) {
+    let best = null;
+    let bestDx = 12;
+    for (const w of words) {
+      if (y < w.t || y > w.b) continue;
+      const dx = x < w.l ? w.l - x : x > w.r ? x - w.r : 0;
+      if (dx === 0) return w;
+      if (dx < bestDx) {
+        bestDx = dx;
+        best = w;
+      }
+    }
+    return best;
+  }
+
+  function paint(x, y) {
+    const hit = pick(x, y);
+    for (const w of words) {
+      const s = w === hit ? LENS_MAX : 1;
+      if (s === w.s) continue;
+      w.s = s;
+      w.el.style.transform = s > 1.001 ? "scale(" + s.toFixed(3) + ")" : "";
+    }
+  }
+
+  function tick() {
+    frame = 0;
+    if (!pending) return;
+    paint(pending.x, pending.y);
+    pending = null;
+  }
+
+  function settle() {
+    pending = null;
+    if (frame) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+    }
+    for (const w of words) {
+      if (w.s !== 1) {
+        w.s = 1;
+        w.el.style.transform = "";
+      }
+    }
+  }
+
+  /* listen on the document, not on the prose: a trailing move can arrive after
+     the leave event, and it must not leave one word grown behind the pointer */
+  document.addEventListener("pointermove", (e) => {
+    if (!active()) return;
+    const box = root.getBoundingClientRect();
+    const inside = !root.hidden && e.clientX >= box.left && e.clientX <= box.right &&
+      e.clientY >= box.top && e.clientY <= box.bottom;
+    if (!inside) {
+      settle();
+      return;
+    }
+    if (!built) {
+      split();
+      measure();
+    }
+    pending = { x: e.clientX + window.scrollX, y: e.clientY + window.scrollY };
+    if (!frame) frame = requestAnimationFrame(tick);
+  }, { passive: true });
+  root.addEventListener("pointerleave", settle);
+  window.addEventListener("resize", () => {
+    if (built) measure();
+  });
+  fine.addEventListener("change", refresh);
+  calm.addEventListener("change", refresh);
+
+  function refresh() {
+    if (!active()) {
+      if (built) unsplit();
+      return;
+    }
+    if (!howVisible()) {
+      settle();
+      return;
+    }
+    if (built && !root.querySelector("span.mw")) built = false;
+    if (!built) split();
+    measure();
+  }
+
+  return { refresh, settle };
+})();
+
 function showPage(id) {
   const train = id !== "how";
   el("navTrain").classList.toggle("is-on", train);
@@ -911,10 +1070,12 @@ function showPage(id) {
   el("trainRoot").hidden = !train;
   howRoot.hidden = train;
   if (train) {
+    lens.settle();
     fullRedraw();
   } else {
     renderHow();
     drawHow();
+    lens.refresh();
   }
 }
 

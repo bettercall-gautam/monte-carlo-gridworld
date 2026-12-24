@@ -45,8 +45,9 @@ html[data-theme="light"] {
   --ink: #0b0b0c;
   --muted: #625d5a;
   --violet: #6a54d9;
-  --mark: #c9c0e5;         /* violet at 30%, the wash behind a clicked label */
-  --mark-strong: #b8aee3;  /* violet at 42%, the same wash while the press is held */
+  --mark: #d7d1f5;         /* the page violet lightened, the block behind a clicked label */
+  --mark-strong: #c1b8ef;  /* the same block, one step fuller, while the press is held */
+  --mark-ink: inherit;     /* the label keeps the page ink on that block */
   --flash-down: #b02a1f;
   --flash-good: #1f7a3d;
   --chip: #8e7ee2;
@@ -74,8 +75,9 @@ html[data-theme="dark"] {
   --ink: #fcf9f5;
   --muted: #a8a29e;
   --violet: #907cf2;
-  --mark: #332d51;         /* violet at 30% over the dark ground */
-  --mark-strong: #403868;  /* violet at 42% */
+  --mark: #ffffff;         /* a solid white block behind a clicked label */
+  --mark-strong: #e8e7e4;  /* a shade off white while the press is held */
+  --mark-ink: #0b0b0c;     /* black letters on that block */
   --flash-down: #ff9d8d;
   --flash-good: #5fd08a;
   --chip: #907cf2;
@@ -444,9 +446,10 @@ body {
 .tab.is-on { color: var(--ink); border-bottom-color: var(--ink); }
 .tab:focus-visible { outline: 2px solid var(--violet); outline-offset: -2px; }
 
-/* Clickable text: hover grows the label a little, the press holds a deeper violet
-   wash, and the label that is selected keeps the light one. Padding is cancelled by
-   an equal negative margin, so nothing moves and the underline stays under the word. */
+/* Clickable text: hover grows the label a little, the press holds a fuller block, and
+   the label that is selected keeps the lighter one. The block is squared and hugs the
+   label; padding is cancelled by an equal negative margin, so nothing moves and the
+   underline stays under the word. */
 /* The wash and the scale sit on one element that holds the whole label, the icon
    included, so the tinted box can never fall short of the text it is behind.
    Padding is cancelled by an equal negative margin, so nothing moves at rest. */
@@ -455,9 +458,9 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 3px 7px;
-  margin: -3px -7px;
-  border-radius: 5px;
+  padding: 2px 4px;
+  margin: -2px -4px;
+  border-radius: 2px;
   background-color: transparent;
   transform-origin: 50% 50%;
   transition: background-color 140ms ease-out, transform 170ms cubic-bezier(0.34, 0.1, 0.2, 1);
@@ -471,6 +474,10 @@ body {
 .tab.is-on .tab-word { background-color: var(--mark); }
 .navlink.is-on:active .nav-face,
 .tab.is-on:active .tab-word { background-color: var(--mark-strong); }
+.navlink.is-on .nav-face,
+.tab.is-on .tab-word,
+.navlink:active .nav-face,
+.tab:active .tab-word { color: var(--mark-ink); }
 @media (prefers-reduced-motion: reduce) {
   .nav-face, .tab-word { transition: background-color 140ms ease-out; }
   .navlink:hover .nav-face, .tab:hover .tab-word,
@@ -1154,6 +1161,18 @@ input[type="range"]:disabled::-moz-range-thumb { background: var(--disabled); }
 /* ---------- how it works ---------- */
 
 .how { padding-bottom: 8px; }
+
+/* The reading lens: one inline-block per word, so a word can grow without moving
+   the line it sits on. Nothing here changes the layout at rest. */
+.how .mw {
+  display: inline-block;
+  transform-origin: 50% 50%;
+  transition: transform 110ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .how .mw { transition: none; transform: none !important; }
+}
+
 
 .how-title {
   margin: 22px 0 0;
