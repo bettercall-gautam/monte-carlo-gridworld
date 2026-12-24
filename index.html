@@ -59,6 +59,8 @@ html[data-theme="light"] {
   --ink: #0b0b0c;
   --muted: #625d5a;
   --violet: #6a54d9;
+  --mark: #e9e2f9;         /* violet at 14%, the wash behind a clicked label */
+  --mark-strong: #dccff5;  /* the same wash while the press is held */
   --flash-down: #b02a1f;
   --flash-good: #1f7a3d;
   --chip: #8e7ee2;
@@ -86,6 +88,8 @@ html[data-theme="dark"] {
   --ink: #fcf9f5;
   --muted: #a8a29e;
   --violet: #907cf2;
+  --mark: #241f36;         /* violet at 14% over the dark ground */
+  --mark-strong: #312a4d;
   --flash-down: #ff9d8d;
   --flash-good: #5fd08a;
   --chip: #907cf2;
@@ -453,6 +457,39 @@ body {
 .tab + .tab { margin-left: 22px; }
 .tab.is-on { color: var(--ink); border-bottom-color: var(--ink); }
 .tab:focus-visible { outline: 2px solid var(--violet); outline-offset: -2px; }
+
+/* Clickable text: hover grows the label a little, the press holds a deeper violet
+   wash, and the label that is selected keeps the light one. Padding is cancelled by
+   an equal negative margin, so nothing moves and the underline stays under the word. */
+/* The wash and the scale sit on one element that holds the whole label, the icon
+   included, so the tinted box can never fall short of the text it is behind.
+   Padding is cancelled by an equal negative margin, so nothing moves at rest. */
+.nav-face,
+.tab-word {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 7px;
+  margin: -3px -7px;
+  border-radius: 5px;
+  background-color: transparent;
+  transform-origin: 50% 50%;
+  transition: background-color 140ms ease-out, transform 170ms cubic-bezier(0.34, 0.1, 0.2, 1);
+}
+.tab-word { display: inline-block; gap: 0; }
+.navlink:hover .nav-face,
+.tab:hover .tab-word { transform: scale(1.09); }
+.navlink:active .nav-face,
+.tab:active .tab-word { transform: scale(1.15); background-color: var(--mark-strong); }
+.navlink.is-on .nav-face,
+.tab.is-on .tab-word { background-color: var(--mark); }
+.navlink.is-on:active .nav-face,
+.tab.is-on:active .tab-word { background-color: var(--mark-strong); }
+@media (prefers-reduced-motion: reduce) {
+  .nav-face, .tab-word { transition: background-color 140ms ease-out; }
+  .navlink:hover .nav-face, .tab:hover .tab-word,
+  .navlink:active .nav-face, .tab:active .tab-word { transform: none; }
+}
 
 .view { padding-top: 15px; }
 #viewPath { flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: center; }
@@ -1529,9 +1566,9 @@ input[type="range"]:disabled::-moz-range-thumb { background: var(--disabled); }
     <section class="top">
       <article class="panel board-panel">
         <div class="tabs" role="tablist" aria-label="Board view">
-          <button type="button" class="tab is-on" id="tabPath" role="tab" aria-selected="true" aria-controls="viewPath">Path</button>
-          <button type="button" class="tab" id="tabPolicy" role="tab" aria-selected="false" aria-controls="viewPolicy">Policy</button>
-          <button type="button" class="tab" id="tabQ" role="tab" aria-selected="false" aria-controls="viewQ">Q values</button>
+          <button type="button" class="tab is-on" id="tabPath" role="tab" aria-selected="true" aria-controls="viewPath"><span class="tab-word">Path</span></button>
+          <button type="button" class="tab" id="tabPolicy" role="tab" aria-selected="false" aria-controls="viewPolicy"><span class="tab-word">Policy</span></button>
+          <button type="button" class="tab" id="tabQ" role="tab" aria-selected="false" aria-controls="viewQ"><span class="tab-word">Q values</span></button>
         </div>
         <div class="view is-on" id="viewPath"><p class="view-cap">Path</p><canvas id="board"></canvas></div>
         <div class="view" id="viewPolicy" hidden>
@@ -3970,7 +4007,11 @@ function buildNav() {
     tip.setAttribute("role", "tooltip");
     tip.textContent = tipText;
 
-    btn.replaceChildren(ico, word, tip);
+    const face = document.createElement("span");
+    face.className = "nav-face";
+    face.append(ico, word);
+
+    btn.replaceChildren(face, tip);
     btn.setAttribute("aria-describedby", tip.id);
   }
 }

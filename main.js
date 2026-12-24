@@ -971,7 +971,11 @@ function buildNav() {
     tip.setAttribute("role", "tooltip");
     tip.textContent = tipText;
 
-    btn.replaceChildren(ico, word, tip);
+    const face = document.createElement("span");
+    face.className = "nav-face";
+    face.append(ico, word);
+
+    btn.replaceChildren(face, tip);
     btn.setAttribute("aria-describedby", tip.id);
   }
 }
