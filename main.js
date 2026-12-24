@@ -101,6 +101,17 @@ function opts() {
   };
 }
 
+/* What the page is showing belongs to the run, not to the sliders. A run keeps
+   its own gamma, episodes and decay from the moment it starts (state.opts, set by
+   createTrainer, and refreshed on resume), and the status, both charts and the
+   epsilon readout all read that. The sliders only describe the next run, so while
+   the page is still at "ready" they are what the preview follows. */
+function shownOpts() {
+  if (mode === "ready") return opts();
+  const st = getState();
+  return st && st.opts ? st.opts : opts();
+}
+
 function delayMs() {
   return BASE_MS / speed;
 }
@@ -140,14 +151,15 @@ function syncLabels() {
 }
 
 function currentEpsilon() {
-  if (mode === "done") return epsilonAt(Math.max(0, opts().episodes - 1), opts().epsilonDecay);
+  const o = shownOpts();
+  if (mode === "done") return epsilonAt(Math.max(0, o.episodes - 1), o.epsilonDecay);
   const st = getState();
-  return epsilonAt(st ? st.episode : 0, opts().epsilonDecay);
+  return epsilonAt(st ? st.episode : 0, o.epsilonDecay);
 }
 
 function setMode(next) {
   mode = next;
-  const o = opts();
+  const o = shownOpts();
   const st = getState();
   const head = el("routeHead");
   const status = el("stStatus");
@@ -441,7 +453,7 @@ function fitCanvas(c) {
 }
 
 function layout() {
-  const o = opts();
+  const o = shownOpts();
   fitCanvas(boardC);
   fitCanvas(policyC);
   paint();
@@ -718,7 +730,7 @@ function loop(now) {
 
 function finish() {
   halt();
-  const o = opts();
+  const o = shownOpts();
   const t = trajectories[0];
   const end = t ? t.path[t.path.length - 1] : START;
   const best = greedyPath(o);
@@ -796,8 +808,9 @@ function resetSettings() {
   setSpeed(DEFAULTS.speed, false);
   syncLabels();
   for (const s of Object.values(sliders)) s.dispatchEvent(new Event("input"));
-  drawEpsilonCurve(epsC, opts().episodes, opts().epsilonDecay);
-  drawRewardChart(rewardC, rewardsPerEpisode, opts().episodes);
+  const o = shownOpts();
+  drawEpsilonCurve(epsC, o.episodes, o.epsilonDecay);
+  drawRewardChart(rewardC, rewardsPerEpisode, o.episodes);
   if (mode === "done") setMode("done");
   else if (mode === "ready") setMode("ready");
 }
@@ -1276,14 +1289,16 @@ sliders.gamma.addEventListener("input", () => {
 
 sliders.episodes.addEventListener("input", () => {
   syncLabels();
-  drawEpsilonCurve(epsC, opts().episodes, opts().epsilonDecay);
-  drawRewardChart(rewardC, rewardsPerEpisode, opts().episodes);
+  const o = shownOpts();
+  drawEpsilonCurve(epsC, o.episodes, o.epsilonDecay);
+  drawRewardChart(rewardC, rewardsPerEpisode, o.episodes);
   if (mode === "done" || mode === "ready") setMode(mode);
 });
 
 sliders.decay.addEventListener("input", () => {
   syncLabels();
-  drawEpsilonCurve(epsC, opts().episodes, opts().epsilonDecay);
+  const o = shownOpts();
+  drawEpsilonCurve(epsC, o.episodes, o.epsilonDecay);
   if (mode === "done" || mode === "ready") setMode(mode);
 });
 

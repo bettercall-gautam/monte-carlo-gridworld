@@ -496,6 +496,18 @@ export function drawQTable(container) {
       cell.className = "qcell";
       cell.setAttribute("aria-label", "Cell " + x + "," + y);
 
+      const coord = document.createElement("span");
+      coord.className = "q-coord";
+      coord.textContent = x + "," + y;
+      cell.appendChild(coord);
+
+      if (!wall && !goal && x === START[0] && y === START[1]) {
+        const startTag = document.createElement("span");
+        startTag.className = "q-start";
+        startTag.textContent = "Start";
+        cell.appendChild(startTag);
+      }
+
       if (wall) {
         const mark = document.createElement("span");
         mark.className = "q-mark";

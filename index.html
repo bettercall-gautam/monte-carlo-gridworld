@@ -360,9 +360,9 @@ body {
 .route-head {
   margin: 22px 0 28px;
   font-family: var(--serif);
-  font-size: 22px;
+  font-size: 40px;
   font-weight: 400;
-  line-height: 1.3;
+  line-height: 1.25;
   letter-spacing: 0;
   color: var(--ink);
 }
@@ -622,6 +622,12 @@ input[type="range"]:not(:disabled):hover::-webkit-slider-thumb,
 input[type="range"]:not(:disabled):active::-webkit-slider-thumb,
 input[type="range"].is-dragging::-webkit-slider-thumb,
 input[type="range"]:focus-visible::-webkit-slider-thumb { opacity: 1; }
+/* on a desktop the tick is always on, so the control reads as something you can
+   grab without having to find it first */
+@media (hover: hover) and (pointer: fine) {
+  input[type="range"]::-webkit-slider-thumb { opacity: 1; }
+  input[type="range"]::-moz-range-thumb { opacity: 1; }
+}
 input[type="range"]::-moz-range-track { height: 1px; background: var(--rule); }
 input[type="range"]::-moz-range-progress { height: 1px; background: var(--ink); }
 input[type="range"]::-moz-range-thumb { width: 1px; height: 8px; border: 0; border-radius: 0; background: var(--ink); opacity: 0; }
@@ -1031,6 +1037,39 @@ input[type="range"]:disabled::-moz-range-thumb { background: var(--disabled); }
 .qtable td.is-wall .qcell { display: grid; place-items: center; }
 .qtable td.is-wall .q-mark { font-size: 14px; color: var(--muted); }
 
+/* Desktop q table: the cells are wider than tall, so all three rows of the grid
+   sit on one laptop screen without scrolling. The coordinate of each cell sits in
+   its top-left corner and the start cell names itself. */
+/* the coordinate and the start name only exist where there is room for them; on a
+   phone the cell is already carrying four values */
+.qcell .q-coord,
+.qcell .q-start { display: none; }
+
+@media (min-width: 761px) {
+  .qtable td::after { padding-bottom: 48%; }
+  .qcell .q-coord {
+    display: block;
+    position: absolute;
+    left: 9px;
+    top: 8px;
+    font-size: 9px;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+  }
+  .qcell .q-start {
+    display: block;
+    position: absolute;
+    left: 9px;
+    bottom: 8px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: var(--ink);
+  }
+  /* the goal cell's frame sits inside its border, so the coordinate moves in with it */
+  .qtable td.is-goal .q-coord { left: 16px; top: 15px; }
+}
+
 /* ---------- narrow screens ---------- */
 
 @media (max-width: 760px) {
@@ -1045,7 +1084,7 @@ input[type="range"]:disabled::-moz-range-thumb { background: var(--disabled); }
   .theme-switch { --ts-w: 64px; --ts-h: 34px; --ts-knob: 28px; margin-top: 3px; }
   .ts-ic svg { width: 14px; height: 14px; }
 
-  .route-head { font-size: 18px; margin: 18px 0 16px; line-height: 1.3; }
+  .route-head { font-size: 28px; margin: 18px 0 16px; line-height: 1.25; }
 
   .top, .charts { grid-template-columns: minmax(0, 1fr); gap: 26px; }
   .charts { margin-top: 26px; }
@@ -2580,6 +2619,18 @@ function drawQTable(container) {
       cell.className = "qcell";
       cell.setAttribute("aria-label", "Cell " + x + "," + y);
 
+      const coord = document.createElement("span");
+      coord.className = "q-coord";
+      coord.textContent = x + "," + y;
+      cell.appendChild(coord);
+
+      if (!wall && !goal && x === START[0] && y === START[1]) {
+        const startTag = document.createElement("span");
+        startTag.className = "q-start";
+        startTag.textContent = "Start";
+        cell.appendChild(startTag);
+      }
+
       if (wall) {
         const mark = document.createElement("span");
         mark.className = "q-mark";
@@ -3160,6 +3211,17 @@ function opts() {
   };
 }
 
+/* What the page is showing belongs to the run, not to the sliders. A run keeps
+   its own gamma, episodes and decay from the moment it starts (state.opts, set by
+   createTrainer, and refreshed on resume), and the status, both charts and the
+   epsilon readout all read that. The sliders only describe the next run, so while
+   the page is still at "ready" they are what the preview follows. */
+function shownOpts() {
+  if (mode === "ready") return opts();
+  const st = getState();
+  return st && st.opts ? st.opts : opts();
+}
+
 function delayMs() {
   return BASE_MS / speed;
 }
@@ -3199,14 +3261,15 @@ function syncLabels() {
 }
 
 function currentEpsilon() {
-  if (mode === "done") return epsilonAt(Math.max(0, opts().episodes - 1), opts().epsilonDecay);
+  const o = shownOpts();
+  if (mode === "done") return epsilonAt(Math.max(0, o.episodes - 1), o.epsilonDecay);
   const st = getState();
-  return epsilonAt(st ? st.episode : 0, opts().epsilonDecay);
+  return epsilonAt(st ? st.episode : 0, o.epsilonDecay);
 }
 
 function setMode(next) {
   mode = next;
-  const o = opts();
+  const o = shownOpts();
   const st = getState();
   const head = el("routeHead");
   const status = el("stStatus");
@@ -3500,7 +3563,7 @@ function fitCanvas(c) {
 }
 
 function layout() {
-  const o = opts();
+  const o = shownOpts();
   fitCanvas(boardC);
   fitCanvas(policyC);
   paint();
@@ -3777,7 +3840,7 @@ function loop(now) {
 
 function finish() {
   halt();
-  const o = opts();
+  const o = shownOpts();
   const t = trajectories[0];
   const end = t ? t.path[t.path.length - 1] : START;
   const best = greedyPath(o);
@@ -3855,8 +3918,9 @@ function resetSettings() {
   setSpeed(DEFAULTS.speed, false);
   syncLabels();
   for (const s of Object.values(sliders)) s.dispatchEvent(new Event("input"));
-  drawEpsilonCurve(epsC, opts().episodes, opts().epsilonDecay);
-  drawRewardChart(rewardC, rewardsPerEpisode, opts().episodes);
+  const o = shownOpts();
+  drawEpsilonCurve(epsC, o.episodes, o.epsilonDecay);
+  drawRewardChart(rewardC, rewardsPerEpisode, o.episodes);
   if (mode === "done") setMode("done");
   else if (mode === "ready") setMode("ready");
 }
@@ -4335,14 +4399,16 @@ sliders.gamma.addEventListener("input", () => {
 
 sliders.episodes.addEventListener("input", () => {
   syncLabels();
-  drawEpsilonCurve(epsC, opts().episodes, opts().epsilonDecay);
-  drawRewardChart(rewardC, rewardsPerEpisode, opts().episodes);
+  const o = shownOpts();
+  drawEpsilonCurve(epsC, o.episodes, o.epsilonDecay);
+  drawRewardChart(rewardC, rewardsPerEpisode, o.episodes);
   if (mode === "done" || mode === "ready") setMode(mode);
 });
 
 sliders.decay.addEventListener("input", () => {
   syncLabels();
-  drawEpsilonCurve(epsC, opts().episodes, opts().epsilonDecay);
+  const o = shownOpts();
+  drawEpsilonCurve(epsC, o.episodes, o.epsilonDecay);
   if (mode === "done" || mode === "ready") setMode(mode);
 });
 
