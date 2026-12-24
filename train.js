@@ -56,7 +56,6 @@ function finishEpisode() {
     success: isGoal(state.x, state.y),
     path: state.path.slice(),
   });
-  if (trajectories.length > 6) trajectories.pop();
 
   state.episode++;
   state.x = START[0];

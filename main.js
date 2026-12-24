@@ -49,7 +49,6 @@ const PANEL_MS = 90;      /* chart repaint interval while batching */
 const BASE_MS = 320;
 const DEFAULTS = { gamma: 0.8, episodes: 500, decay: 0.1, speed: 3 };
 const THEME_KEY = "gw-theme";
-const VISIBLE_EPISODES = 8;
 const POSE = ["U", "D", "L", "R"];
 const CELEBRATE_MS = 500;
 const CELEBRATE_MIN_DELAY = 40;
@@ -259,12 +258,14 @@ function rowFor(t) {
     '<span class="chev">\u25be</span>';
 
   const toggle = () => {
-    if (openEpisode === t.episode) {
-      openEpisode = null;
-    } else {
-      openEpisode = t.episode;
-    }
-    renderEpisodes();
+    const wasOpen = openEpisode === t.episode;
+    closeDetail();
+    if (wasOpen) return;
+    openEpisode = t.episode;
+    row.classList.add("is-open");
+    row.setAttribute("aria-expanded", "true");
+    row.querySelector(".chev").textContent = "\u25b4";
+    row.after(detailFor(t));
   };
   row.addEventListener("click", toggle);
   row.addEventListener("keydown", (e) => {
@@ -276,21 +277,120 @@ function rowFor(t) {
   return row;
 }
 
-function renderEpisodes() {
-  const list = trajectories.slice(0, VISIBLE_EPISODES);
-  const nodes = [];
-  for (const t of list) {
-    const row = rowFor(t);
-    if (openEpisode === t.episode) {
-      row.classList.add("is-open");
-      row.setAttribute("aria-expanded", "true");
-      row.querySelector(".chev").textContent = "\u25b4";
-    }
-    nodes.push(row);
-    if (openEpisode === t.episode) nodes.push(detailFor(t));
+/* the list holds every episode, newest first, inside a scroll area. New rows are
+   prepended as they arrive instead of rebuilding the list, so a 2000 episode run
+   stays cheap while it trains. */
+let renderedTop = 0;
+let renderedRows = 0;
+
+function rowNodes(t) {
+  const row = rowFor(t);
+  if (openEpisode !== t.episode) return [row];
+  row.classList.add("is-open");
+  row.setAttribute("aria-expanded", "true");
+  row.querySelector(".chev").textContent = "\u25b4";
+  return [row, detailFor(t)];
+}
+
+function closeDetail() {
+  const open = listBox.querySelector(".eps-row.is-open");
+  if (open) {
+    open.classList.remove("is-open");
+    open.setAttribute("aria-expanded", "false");
+    open.querySelector(".chev").textContent = "\u25be";
+    const next = open.nextElementSibling;
+    if (next && next.classList.contains("eps-detail")) next.remove();
   }
+  openEpisode = null;
+}
+
+function buildEpisodeList() {
+  const nodes = [];
+  for (const t of trajectories) nodes.push(...rowNodes(t));
   listBox.replaceChildren(...nodes);
+  listBox.scrollTop = 0;
+  renderedTop = trajectories.length ? trajectories[0].episode : 0;
+  renderedRows = trajectories.length;
+}
+
+function clearEpisodeList() {
+  listBox.replaceChildren();
+  renderedTop = 0;
+  renderedRows = 0;
+  openEpisode = null;
+}
+
+/* the list's own scrollbar: sized from the list, moved on scroll, draggable */
+const epsBar = el("epsBar");
+const epsThumb = el("epsThumb");
+
+function syncScrollbar() {
+  const list = listBox;
+  const scrollable = list.scrollHeight > list.clientHeight + 1;
+  epsBar.hidden = !scrollable;
+  if (!scrollable) return;
+  const trackH = epsBar.clientHeight;
+  const thumbH = Math.max(28, Math.round(trackH * (list.clientHeight / list.scrollHeight)));
+  const maxTop = Math.max(0, trackH - thumbH);
+  const maxScroll = list.scrollHeight - list.clientHeight;
+  const top = maxScroll > 0 ? Math.round((list.scrollTop / maxScroll) * maxTop) : 0;
+  epsThumb.style.height = thumbH + "px";
+  epsThumb.style.transform = "translateY(" + top + "px)";
+}
+
+listBox.addEventListener("scroll", syncScrollbar);
+
+let epsDrag = null;
+epsBar.addEventListener("pointerdown", (e) => {
+  if (epsBar.hidden) return;
+  const trackH = epsBar.clientHeight - epsThumb.clientHeight;
+  const maxScroll = listBox.scrollHeight - listBox.clientHeight;
+  if (e.target !== epsThumb) {
+    // a press on the track jumps, centred on the pointer
+    const y = e.clientY - epsBar.getBoundingClientRect().top - epsThumb.clientHeight / 2;
+    listBox.scrollTop = trackH > 0 ? (y / trackH) * maxScroll : 0;
+  }
+  epsDrag = { y: e.clientY, scroll: listBox.scrollTop };
+  epsBar.classList.add("is-dragging");
+  try { epsBar.setPointerCapture(e.pointerId); } catch (err) {}
+  e.preventDefault();
+});
+epsBar.addEventListener("pointermove", (e) => {
+  if (!epsDrag) return;
+  const trackH = epsBar.clientHeight - epsThumb.clientHeight;
+  const maxScroll = listBox.scrollHeight - listBox.clientHeight;
+  const dy = e.clientY - epsDrag.y;
+  listBox.scrollTop = epsDrag.scroll + (trackH > 0 ? (dy / trackH) * maxScroll : 0);
+});
+const endDrag = () => { epsDrag = null; epsBar.classList.remove("is-dragging"); };
+epsBar.addEventListener("pointerup", endDrag);
+epsBar.addEventListener("pointercancel", endDrag);
+
+function renderEpisodes(full) {
+  const top = trajectories.length ? trajectories[0].episode : 0;
+  if (full || !renderedRows || top < renderedTop) {
+    buildEpisodeList();
+    renderBest();
+    syncScrollbar();
+    return;
+  }
+  if (top > renderedTop) {
+    const fresh = [];
+    for (const t of trajectories) {
+      if (t.episode <= renderedTop) break;
+      fresh.push(t);
+    }
+    const frag = document.createDocumentFragment();
+    for (const t of fresh) for (const n of rowNodes(t)) frag.appendChild(n);
+    const heightBefore = listBox.scrollHeight;
+    listBox.prepend(frag);
+    // keep the rows the reader is looking at where they are
+    if (listBox.scrollTop > 0) listBox.scrollTop += listBox.scrollHeight - heightBefore;
+    renderedTop = fresh[0].episode;
+    renderedRows += fresh.length;
+  }
   renderBest();
+  syncScrollbar();
 }
 
 function renderBest() {
@@ -419,7 +519,7 @@ function startWatch() {
     createTrainer(o);
     pos = START.slice();
     resetView();
-    listBox.replaceChildren();
+    clearEpisodeList();
   }
   running = true;
   lastEpisode = false;
@@ -649,7 +749,7 @@ function trainFast() {
     resumeRun(st, o);
   } else {
     createTrainer(o);
-    listBox.replaceChildren();
+    clearEpisodeList();
   }
 
   setTimeout(() => {
@@ -681,7 +781,7 @@ function goReady() {
   pos = START.slice();
   resetView();
   openEpisode = null;
-  listBox.replaceChildren();
+  clearEpisodeList();
   renderBest();
   drawPanels(o);
   paint();
@@ -1052,6 +1152,7 @@ el("navHow").addEventListener("click", () => showPage("how"));
 
 window.addEventListener("resize", () => {
   layout();
+  syncScrollbar();
   if (howVisible()) drawHow();
 });
 
