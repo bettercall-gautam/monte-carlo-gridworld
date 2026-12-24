@@ -72,7 +72,7 @@ html[data-theme="dark"] {
   --ink: #fcf9f5;
   --muted: #a8a29e;
   --violet: #907cf2;
-  --flash-down: #ff7b6b;
+  --flash-down: #ff9d8d;
   --flash-good: #5fd08a;
   --chip: #907cf2;
   --chip-ink: #0b0b0c;
@@ -820,10 +820,18 @@ input[type="range"]:disabled::-moz-range-thumb { background: var(--disabled); }
 .qcell .q-down { position: absolute; right: 9px; bottom: 8px; }
 .qcell .q-left { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); }
 .qcell .q-right { position: absolute; right: 9px; top: 50%; transform: translateY(-50%); }
+.qcell .q-up, .qcell .q-down, .qcell .q-left, .qcell .q-right { display: flex; align-items: baseline; }
+.qcell .q-dir { font-style: normal; font-size: 8px; line-height: 1; color: var(--muted); margin-right: 2px; }
 .qcell .q-best { background: var(--chip); color: var(--chip-ink); padding: 3px 4px; }
+.qcell .q-best .q-dir { color: var(--chip-ink); opacity: 0.72; }
 .qcell .q-flash-up { color: var(--violet); }
 .qcell .q-flash-down { color: var(--flash-down); }
-.qcell .q-best.q-flash-up, .qcell .q-best.q-flash-down { background: var(--chip); }
+.qcell .q-best.q-flash-up, .qcell .q-best.q-flash-down {
+  background: var(--chip);
+  color: var(--chip-ink);
+  box-shadow: 0 0 0 1.5px var(--violet);
+}
+.qcell .q-best.q-flash-down { box-shadow: 0 0 0 1.5px var(--flash-down); }
 .qcell .q-arrow { display: none; }
 
 .qtable td.is-goal { border: 0; }
@@ -923,21 +931,26 @@ input[type="range"]:disabled::-moz-range-thumb { background: var(--disabled); }
 @media (max-width: 760px) {
   .qcell {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: 1fr 1fr;
-    align-items: center;
-    justify-items: center;
-    gap: 1px 3px;
-    padding: 5px 4px;
+    grid-template-columns: 1fr;
+    align-content: center;
+    gap: 1px;
+    padding: 4px 5px;
     font-size: 10px;
   }
-  .qcell .q-up { position: static; grid-area: 1 / 1; }
-  .qcell .q-down { position: static; grid-area: 1 / 2; }
-  .qcell .q-left { position: static; grid-area: 2 / 1; transform: none; }
-  .qcell .q-right { position: static; grid-area: 2 / 2; }
+  .qcell .q-up,
+  .qcell .q-down,
+  .qcell .q-left,
+  .qcell .q-right {
+    position: static;
+    transform: none;
+    display: flex;
+    align-items: baseline;
+    gap: 3px;
+    line-height: 1.2;
+  }
   .qcell .q-best {
     display: inline-block;
-    padding: 1px 2px;
+    padding: 0 3px;
   }
   .qcell .q-arrow { display: none; }
   .qtable td.is-goal .qcell,

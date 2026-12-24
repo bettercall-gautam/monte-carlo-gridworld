@@ -86,7 +86,7 @@ html[data-theme="dark"] {
   --ink: #fcf9f5;
   --muted: #a8a29e;
   --violet: #907cf2;
-  --flash-down: #ff7b6b;
+  --flash-down: #ff9d8d;
   --flash-good: #5fd08a;
   --chip: #907cf2;
   --chip-ink: #0b0b0c;
@@ -834,10 +834,18 @@ input[type="range"]:disabled::-moz-range-thumb { background: var(--disabled); }
 .qcell .q-down { position: absolute; right: 9px; bottom: 8px; }
 .qcell .q-left { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); }
 .qcell .q-right { position: absolute; right: 9px; top: 50%; transform: translateY(-50%); }
+.qcell .q-up, .qcell .q-down, .qcell .q-left, .qcell .q-right { display: flex; align-items: baseline; }
+.qcell .q-dir { font-style: normal; font-size: 8px; line-height: 1; color: var(--muted); margin-right: 2px; }
 .qcell .q-best { background: var(--chip); color: var(--chip-ink); padding: 3px 4px; }
+.qcell .q-best .q-dir { color: var(--chip-ink); opacity: 0.72; }
 .qcell .q-flash-up { color: var(--violet); }
 .qcell .q-flash-down { color: var(--flash-down); }
-.qcell .q-best.q-flash-up, .qcell .q-best.q-flash-down { background: var(--chip); }
+.qcell .q-best.q-flash-up, .qcell .q-best.q-flash-down {
+  background: var(--chip);
+  color: var(--chip-ink);
+  box-shadow: 0 0 0 1.5px var(--violet);
+}
+.qcell .q-best.q-flash-down { box-shadow: 0 0 0 1.5px var(--flash-down); }
 .qcell .q-arrow { display: none; }
 
 .qtable td.is-goal { border: 0; }
@@ -937,21 +945,26 @@ input[type="range"]:disabled::-moz-range-thumb { background: var(--disabled); }
 @media (max-width: 760px) {
   .qcell {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: 1fr 1fr;
-    align-items: center;
-    justify-items: center;
-    gap: 1px 3px;
-    padding: 5px 4px;
+    grid-template-columns: 1fr;
+    align-content: center;
+    gap: 1px;
+    padding: 4px 5px;
     font-size: 10px;
   }
-  .qcell .q-up { position: static; grid-area: 1 / 1; }
-  .qcell .q-down { position: static; grid-area: 1 / 2; }
-  .qcell .q-left { position: static; grid-area: 2 / 1; transform: none; }
-  .qcell .q-right { position: static; grid-area: 2 / 2; }
+  .qcell .q-up,
+  .qcell .q-down,
+  .qcell .q-left,
+  .qcell .q-right {
+    position: static;
+    transform: none;
+    display: flex;
+    align-items: baseline;
+    gap: 3px;
+    line-height: 1.2;
+  }
   .qcell .q-best {
     display: inline-block;
-    padding: 1px 2px;
+    padding: 0 3px;
   }
   .qcell .q-arrow { display: none; }
   .qtable td.is-goal .qcell,
@@ -2399,14 +2412,20 @@ function drawQTable(container) {
         let best = 0;
         for (let a = 1; a < 4; a++) if (row[a] > row[best]) best = a;
         const names = ["q-up", "q-down", "q-left", "q-right"];
-        for (let a = 0; a < 4; a++) {
+        const letters = ["U", "D", "L", "R"];
+        for (const a of [0, 1, 3, 2]) {
           const v = document.createElement("span");
           v.className = names[a] + (a === best ? " q-best" : "");
-          v.textContent = row[a].toFixed(1);
+          const dir = document.createElement("i");
+          dir.className = "q-dir";
+          dir.textContent = letters[a];
+          v.append(dir, row[a].toFixed(1));
           const f = flashFor(x, y, a);
           if (f) {
             v.classList.add(f.delta > 0 ? "q-flash-up" : "q-flash-down");
-            v.style.opacity = String(0.25 + 0.75 * f.k);
+            /* the best value sits on a filled chip, so it flashes with a ring
+               instead of a colour change that would vanish into the chip */
+            if (a !== best) v.style.opacity = String(0.25 + 0.75 * f.k);
           }
           cell.appendChild(v);
         }
@@ -2436,10 +2455,10 @@ function drawQTable(container) {
   const hintWide = document.createElement("p");
   hintWide.className = "q-hint-wide";
   hintWide.textContent =
-    "each cell shows all four action values \u00b7 up at the top, down at the bottom, left and right at the sides \u00b7 the best one is filled";
+    "U up at the top, D down at the bottom, R right and L left at the sides \u00b7 the best one is filled";
   const hint = document.createElement("p");
   hint.className = "q-hint";
-  hint.textContent = "up top left, down top right, left bottom left, right bottom right \u00b7 the best one is filled";
+  hint.textContent = "U up \u00b7 D down \u00b7 R right \u00b7 L left \u00b7 the best one is filled";
 
   container.replaceChildren(table, detail, hint, hintWide);
 }

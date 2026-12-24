@@ -511,14 +511,20 @@ export function drawQTable(container) {
         let best = 0;
         for (let a = 1; a < 4; a++) if (row[a] > row[best]) best = a;
         const names = ["q-up", "q-down", "q-left", "q-right"];
-        for (let a = 0; a < 4; a++) {
+        const letters = ["U", "D", "L", "R"];
+        for (const a of [0, 1, 3, 2]) {
           const v = document.createElement("span");
           v.className = names[a] + (a === best ? " q-best" : "");
-          v.textContent = row[a].toFixed(1);
+          const dir = document.createElement("i");
+          dir.className = "q-dir";
+          dir.textContent = letters[a];
+          v.append(dir, row[a].toFixed(1));
           const f = flashFor(x, y, a);
           if (f) {
             v.classList.add(f.delta > 0 ? "q-flash-up" : "q-flash-down");
-            v.style.opacity = String(0.25 + 0.75 * f.k);
+            /* the best value sits on a filled chip, so it flashes with a ring
+               instead of a colour change that would vanish into the chip */
+            if (a !== best) v.style.opacity = String(0.25 + 0.75 * f.k);
           }
           cell.appendChild(v);
         }
@@ -548,10 +554,10 @@ export function drawQTable(container) {
   const hintWide = document.createElement("p");
   hintWide.className = "q-hint-wide";
   hintWide.textContent =
-    "each cell shows all four action values \u00b7 up at the top, down at the bottom, left and right at the sides \u00b7 the best one is filled";
+    "U up at the top, D down at the bottom, R right and L left at the sides \u00b7 the best one is filled";
   const hint = document.createElement("p");
   hint.className = "q-hint";
-  hint.textContent = "up top left, down top right, left bottom left, right bottom right \u00b7 the best one is filled";
+  hint.textContent = "U up \u00b7 D down \u00b7 R right \u00b7 L left \u00b7 the best one is filled";
 
   container.replaceChildren(table, detail, hint, hintWide);
 }
