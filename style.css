@@ -136,14 +136,14 @@ body {
 .gh {
   position: absolute;
   right: 0;
-  top: 17.5px;
-  width: 20px;
-  height: 20px;
+  top: 9.5px;
+  width: 36px;
+  height: 36px;
   display: block;
   color: var(--ink);
   border-radius: 50%;
 }
-.gh svg { display: block; width: 20px; height: 20px; }
+.gh svg { display: block; width: 36px; height: 36px; }
 .gh-disc { fill: transparent; stroke: currentColor; stroke-width: 1.3; transition: fill 160ms ease-out; }
 .gh-glyph { fill: currentColor; transition: fill 160ms ease-out; }
 .gh-sweep { fill: none; stroke: var(--violet); stroke-width: 1.3; stroke-dasharray: 22 78; stroke-dashoffset: 0; opacity: 0; }
@@ -325,28 +325,41 @@ body {
   border: 1px solid var(--rule);
 }
 
+/* One column at every width: the board card is the hero, the controls sit
+   under it, then the charts and the results. */
 .top {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(340px, 34%);
-  gap: clamp(20px, 3vw, 44px);
-  align-items: stretch;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
 }
 
-/* Two columns only while the content really has the room for them.
-   Measured: the controls column needs ~588px of height at its natural size and
-   the board only reaches that height at a content width of about 1180px, so
-   below that the board sits above the controls and neither card has a hole. */
-/* In the two-column layout the controls are a rail: they keep their natural
-   height and stay in view while the taller board/Q panel scrolls. */
-@media (min-width: 1300px) {
-  .top > .controls { align-self: start; position: sticky; top: 20px; }
+/* Wide board card: the path and the policy sit side by side, so the route and
+   the arrows are read together. The switch is driven by the card's own width
+   (see the ResizeObserver in main.js), never by the viewport. */
+.board-panel.is-wide {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 26px;
+  align-items: start;
 }
+.board-panel.is-wide .tabs,
+.board-panel.is-wide #viewQ,
+.board-panel.is-wide .legend { grid-column: 1 / -1; }
+.board-panel.is-wide #viewPath { grid-column: 1; display: block; }
+.board-panel.is-wide #viewPolicy { grid-column: 2; }
+/* an explicit display beats the hidden attribute, so a switched-off view stayed
+   on screen under the one you picked: make hidden win everywhere */
+#viewPath[hidden], #viewPolicy[hidden], #viewQ[hidden] { display: none !important; }
 
-@container page (max-width: 1180px) {
-  .top {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 20px;
-  }
+.view-cap { display: none; }
+.board-panel.is-wide .view-cap {
+  display: block;
+  margin: 0 0 7px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
 }
 
 .charts {
@@ -763,7 +776,7 @@ input[type="range"]:disabled::-moz-range-thumb { background: var(--disabled); }
 .eps-row .res-cut { color: var(--flash-down); }
 .eps-row .steps { text-align: right; }
 .eps-row .rew { text-align: right; }
-.eps-row .chev { text-align: right; color: var(--muted); font-size: 11px; }
+.eps-row .chev { text-align: right; color: var(--ink); font-size: 17px; line-height: 1; }
 
 .eps-detail {
   grid-column: 1 / -1;
@@ -889,7 +902,8 @@ input[type="range"]:disabled::-moz-range-thumb { background: var(--disabled); }
 
   .topnav { padding-top: 14px; gap: 18px; }
   .navlink { font-size: 10px; letter-spacing: 0.12em; padding-bottom: 8px; }
-  .gh { top: 9px; }
+  .gh { top: 3px; }
+  .gh, .gh svg { width: 32px; height: 32px; }
   .head-row { padding: 18px 0 14px; gap: 16px; }
   .head-text h1 { font-size: 26px; line-height: 30px; }
   .theme-btn { width: 37px; height: 46px; }
@@ -950,16 +964,15 @@ input[type="range"]:disabled::-moz-range-thumb { background: var(--disabled); }
 .legend[hidden] { display: none; }
 .q-hint[hidden], .q-hint-wide[hidden] { display: none; }
 
-@container board (max-width: 560px) {
+@container board (max-width: 100000px) {
   .qcell {
     display: grid;
     grid-template-columns: 1fr;
     align-content: center;
-    gap: 1px;
+    gap: 2px;
     padding: 4px 5px;
-    /* the cell is about a fifth of the board: keep the values as large as the
-       cell allows, with 10px as the floor at 390 */
-    font-size: clamp(10px, 2.3cqi, 13px);
+    /* the values read as one tight column in every cell, at every width */
+    font-size: clamp(11px, 1.6cqi, 22px);
   }
   .qcell .q-up,
   .qcell .q-down,
@@ -972,6 +985,8 @@ input[type="range"]:disabled::-moz-range-thumb { background: var(--disabled); }
     gap: 3px;
     line-height: 1.2;
   }
+  .qcell .q-up, .qcell .q-down, .qcell .q-left, .qcell .q-right { justify-self: center; }
+  .qcell .q-dir { font-size: 0.72em; }
   .qcell .q-best {
     display: inline-block;
     padding: 0 3px;

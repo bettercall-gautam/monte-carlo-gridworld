@@ -737,15 +737,61 @@ const TABS = [
   ["tabQ", "viewQ"],
 ];
 
-function showTab(id) {
-  for (const [tabId, viewId] of TABS) {
-    const on = tabId === id;
+const boardPanel = document.querySelector(".board-panel");
+let wideBoard = false;
+const WIDE_BOARD_MIN = 760;
+
+if (window.ResizeObserver) {
+  new ResizeObserver((entries) => {
+    for (const e of entries) setWideBoard(e.contentRect.width >= WIDE_BOARD_MIN);
+  }).observe(boardPanel);
+}
+
+let activeTab = "tabPath";
+
+/* On a wide board card the path and the policy are both shown, side by side, so
+   the policy tab has nothing left to switch to and goes away. On a narrow card
+   the tabs behave exactly as before. */
+function syncViews() {
+  const wide = boardPanel.classList.contains("is-wide");
+  for (const [tabId] of TABS) {
+    const on = tabId === activeTab;
     el(tabId).classList.toggle("is-on", on);
     el(tabId).setAttribute("aria-selected", String(on));
-    el(viewId).hidden = !on;
   }
+  el("viewPath").hidden = activeTab !== "tabPath";
+  el("viewPolicy").hidden = wide ? activeTab !== "tabPath" : activeTab !== "tabPolicy";
+  el("viewQ").hidden = activeTab !== "tabQ";
   const legend = document.querySelector(".legend");
-  if (legend) legend.hidden = id === "tabQ";
+  if (legend) legend.hidden = activeTab === "tabQ";
+}
+
+function showTab(id) {
+  activeTab = id;
+  if (boardPanel.classList.contains("is-wide") && id === "tabPolicy") activeTab = "tabPath";
+  syncViews();
+  fullRedraw();
+}
+
+/* the side-by-side layout follows the board card's own width: two 5:3 canvases
+   need about 760px of card before they are worth splitting for */
+function setWideBoard(next) {
+  if (next === wideBoard) return;
+  wideBoard = next;
+  boardPanel.classList.toggle("is-wide", next);
+  el("tabPolicy").hidden = next;
+  const policy = el("viewPolicy");
+  if (next) {
+    policy.setAttribute("role", "group");
+    policy.setAttribute("aria-label", "Policy");
+    policy.removeAttribute("aria-labelledby");
+  } else {
+    policy.setAttribute("role", "tabpanel");
+    policy.setAttribute("aria-labelledby", "tabPolicy");
+    policy.removeAttribute("aria-label");
+  }
+  if (next && activeTab === "tabPolicy") activeTab = "tabPath";
+  syncViews();
   fullRedraw();
 }
 
