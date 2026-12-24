@@ -806,8 +806,7 @@ function resetSettings() {
 
 function applyTheme(theme, persist) {
   document.documentElement.dataset.theme = theme;
-  el("themeLight").setAttribute("aria-pressed", String(theme === "light"));
-  el("themeDark").setAttribute("aria-pressed", String(theme === "dark"));
+  el("themeToggle").setAttribute("aria-checked", String(theme === "dark"));
   if (persist) {
     try { localStorage.setItem(THEME_KEY, theme); } catch (e) { /* file:// with storage blocked */ }
   }
@@ -1140,8 +1139,9 @@ sliders.speed.addEventListener("input", () => {
   paintRange(sliders.speed);
 });
 
-el("themeLight").addEventListener("click", () => applyTheme("light", true));
-el("themeDark").addEventListener("click", () => applyTheme("dark", true));
+el("themeToggle").addEventListener("click", () => {
+  applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark", true);
+});
 
 for (const [tabId] of TABS) {
   el(tabId).addEventListener("click", () => showTab(tabId));
