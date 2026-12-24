@@ -1888,6 +1888,7 @@ function stepOnce() {
   state.x = result.next[0];
   state.y = result.next[1];
   state.path.push([state.x, state.y]);
+  state.lastAction = action;
 
   const reachedGoal = isGoal(state.x, state.y);
   if (reachedGoal || state.steps >= MAX_STEPS) finishEpisode();
@@ -1895,12 +1896,18 @@ function stepOnce() {
   return state;
 }
 
-function trainAll(opts) {
-  createTrainer(opts);
-  while (!state.finished) {
+/* run whatever is left of the current trainer, without touching what it has
+   already learned: this is what a paused run continues with */
+function runToEnd() {
+  while (state && !state.finished) {
     stepOnce();
   }
   return { rewardsPerEpisode, stepsPerEpisode, trajectories };
+}
+
+function trainAll(opts) {
+  createTrainer(opts);
+  return runToEnd();
 }
 
 function greedyPath(opts) {
@@ -1924,7 +1931,7 @@ function greedyPath(opts) {
   return { path, steps, totalReward };
 }
 
-  return { MAX_STEPS, ALPHA, rewardsPerEpisode, stepsPerEpisode, trajectories, qChanges, createTrainer, getState, stepOnce, trainAll, greedyPath };
+  return { MAX_STEPS, ALPHA, rewardsPerEpisode, stepsPerEpisode, trajectories, qChanges, createTrainer, getState, stepOnce, runToEnd, trainAll, greedyPath };
 })();
 /* ---- draw.js ---- */
 __mods["draw"] = (function () {
@@ -2920,7 +2927,7 @@ ranges.forEach((r) => {
 })();
 /* ---- main.js ---- */
 __mods["main"] = (function () {
-  const { createTrainer, getState, stepOnce, trainAll, greedyPath, rewardsPerEpisode, trajectories, qChanges } = __mods["train"];
+  const { createTrainer, getState, stepOnce, runToEnd, greedyPath, rewardsPerEpisode, trajectories, qChanges } = __mods["train"];
   const { epsilonAt } = __mods["qtable"];
   const { START, GOAL, WIDTH, HEIGHT } = __mods["world"];
   const { drawBoard, drawPolicy, drawQTable, setQFlash, drawEpsilonCurve, drawRewardChart, refreshPalette } = __mods["draw"];
@@ -3289,17 +3296,46 @@ function resetView() {
   };
 }
 
+/* A run that was stopped is resumed, not restarted: the trainer, the Q table,
+   the charts and the results table all carry on from the episode the run
+   stopped at. Only the restart control (or a run with nothing left to do)
+   starts from scratch. */
+function resumableRun() {
+  const st = getState();
+  if (!st) return null;
+  if (!st.steps && !st.episode) return null;
+  if (st.episode >= opts().episodes) return null;
+  return st;
+}
+
+function resumeRun(st, o) {
+  st.finished = false;
+  st.opts = o;                       // the current settings apply from here on
+  pos = [st.x, st.y];
+  view = {
+    trail: route(st.path).map((q) => q.slice()),
+    agent: pos.slice(),
+    pose: POSE[st.lastAction] || "R",
+    ring: null,
+  };
+}
+
 function startWatch() {
   halt();
   const o = opts();
-  createTrainer(o);
+  const st = resumableRun();
+  if (st) {
+    resumeRun(st, o);
+  } else {
+    createTrainer(o);
+    pos = START.slice();
+    resetView();
+    listBox.replaceChildren();
+  }
   running = true;
   lastEpisode = false;
   openEpisode = null;
-  pos = START.slice();
-  resetView();
   setMode("watching");
-  listBox.replaceChildren();
   renderBest();
   drawPanels(o);
   paint();
@@ -3515,15 +3551,21 @@ function finish() {
 function trainFast() {
   halt();
   const o = opts();
+  const st = resumableRun();
   running = true;
   lastEpisode = false;
   openEpisode = null;
   setMode("training");
-  listBox.replaceChildren();
+  if (st) {
+    resumeRun(st, o);
+  } else {
+    createTrainer(o);
+    listBox.replaceChildren();
+  }
 
   setTimeout(() => {
     if (!running) return;
-    trainAll(o);
+    runToEnd();
     running = false;
     renderEpisodes();
     drawPanels(o);

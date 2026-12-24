@@ -84,6 +84,7 @@ export function stepOnce() {
   state.x = result.next[0];
   state.y = result.next[1];
   state.path.push([state.x, state.y]);
+  state.lastAction = action;
 
   const reachedGoal = isGoal(state.x, state.y);
   if (reachedGoal || state.steps >= MAX_STEPS) finishEpisode();
@@ -91,12 +92,18 @@ export function stepOnce() {
   return state;
 }
 
-export function trainAll(opts) {
-  createTrainer(opts);
-  while (!state.finished) {
+/* run whatever is left of the current trainer, without touching what it has
+   already learned: this is what a paused run continues with */
+export function runToEnd() {
+  while (state && !state.finished) {
     stepOnce();
   }
   return { rewardsPerEpisode, stepsPerEpisode, trajectories };
+}
+
+export function trainAll(opts) {
+  createTrainer(opts);
+  return runToEnd();
 }
 
 export function greedyPath(opts) {

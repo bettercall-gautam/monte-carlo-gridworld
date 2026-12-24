@@ -2,7 +2,7 @@ import {
   createTrainer,
   getState,
   stepOnce,
-  trainAll,
+  runToEnd,
   greedyPath,
   rewardsPerEpisode,
   trajectories,
@@ -385,17 +385,46 @@ function resetView() {
   };
 }
 
+/* A run that was stopped is resumed, not restarted: the trainer, the Q table,
+   the charts and the results table all carry on from the episode the run
+   stopped at. Only the restart control (or a run with nothing left to do)
+   starts from scratch. */
+function resumableRun() {
+  const st = getState();
+  if (!st) return null;
+  if (!st.steps && !st.episode) return null;
+  if (st.episode >= opts().episodes) return null;
+  return st;
+}
+
+function resumeRun(st, o) {
+  st.finished = false;
+  st.opts = o;                       // the current settings apply from here on
+  pos = [st.x, st.y];
+  view = {
+    trail: route(st.path).map((q) => q.slice()),
+    agent: pos.slice(),
+    pose: POSE[st.lastAction] || "R",
+    ring: null,
+  };
+}
+
 function startWatch() {
   halt();
   const o = opts();
-  createTrainer(o);
+  const st = resumableRun();
+  if (st) {
+    resumeRun(st, o);
+  } else {
+    createTrainer(o);
+    pos = START.slice();
+    resetView();
+    listBox.replaceChildren();
+  }
   running = true;
   lastEpisode = false;
   openEpisode = null;
-  pos = START.slice();
-  resetView();
   setMode("watching");
-  listBox.replaceChildren();
   renderBest();
   drawPanels(o);
   paint();
@@ -611,15 +640,21 @@ function finish() {
 function trainFast() {
   halt();
   const o = opts();
+  const st = resumableRun();
   running = true;
   lastEpisode = false;
   openEpisode = null;
   setMode("training");
-  listBox.replaceChildren();
+  if (st) {
+    resumeRun(st, o);
+  } else {
+    createTrainer(o);
+    listBox.replaceChildren();
+  }
 
   setTimeout(() => {
     if (!running) return;
-    trainAll(o);
+    runToEnd();
     running = false;
     renderEpisodes();
     drawPanels(o);
